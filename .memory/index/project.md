@@ -10,6 +10,10 @@
 - `docs/design.md`: confirmed architecture, module boundaries, interaction diagrams, and test design.
 - [README.md](../../README.md): default Simplified Chinese guide to plugin behavior and local installation; [README.en.md](../../README.en.md) is the English version.
 - `package.json`: DSH plugin metadata and supported runtime version.
+- `package-lock.json`: pinned npm dependency tree for reproducible CI installs.
+- `.github/workflows/ci.yml`: pull request and `main` push entry point for CI.
+- `.github/workflows/verify.yml`: reusable Node.js matrix, dependency/security scan, and package-content verification.
+- `.github/workflows/release.yml`: version-tag workflow that creates a GitHub Release with the verified archive.
 - `cordis.patch.yml`: local bundle composition.
 - `src/candidate-policy.js`: pure eligibility, filtering, and ordering rules.
 - `src/coordinator.js`: subscribes to DSH observables and performs navigation.
@@ -21,7 +25,7 @@
 - `src/locales.js`: English and Chinese UI dictionaries.
 - `scripts/build-client.mjs`: builds those source modules into `dist/client.js`.
 - `dist/client.js`: generated DSH Client bundle entry; rebuild with `npm run build` or `npm test`.
-- `dist/local-dsh-session-auto-switch-0.1.0.tgz`: installable release archive.
+- `dist/dsh-session-auto-switch-0.1.0.tgz`: installable release archive.
 - `index.js`: Host volatile Config defaults for button visibility, automatic switching, switch cues, switch speed, and target order.
 - `assets/locale/en.json`, `assets/locale/zh.json`: plugin metadata translations, exported under `./locale/*.json`.
 - `assets/icon.svg`: Plugin Manager icon, exported under `./icon`.
@@ -29,7 +33,8 @@
 - `.memory/domain/dsh-session-navigation.md`: verified runtime API contracts.
 - `.memory/collaboration/rule-packaging.md`: user-confirmed package output and overwrite convention.
 - `.memory/collaboration/rule-browser-debugging.md`: isolated Web verification workflow, only on explicit request.
+- `.memory/collaboration/plan-plugin-publishing.md`: pending npm and DSH marketplace publication plan.
 
 ## State
 
-The workspace began empty and has no Git repository. Do not run `git init` without user approval. Static resources belong in `assets/`; generated Client and release bundles belong in `dist/`. The local package is `@local/dsh-session-auto-switch` at `0.1.0`. Its direct bundle settings use `configForms` and the new Loader entry ID. Existing installations under the former package name are not replaced automatically; no active profile changes are part of the rename.
+The Git `main` branch tracks the GitHub repository. Static resources belong in `assets/`, and generated Client and release bundles belong in `dist/`. The public package and Loader entry ID are both `dsh-session-auto-switch`. Bundle settings use `configForms`.

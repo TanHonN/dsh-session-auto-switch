@@ -2,7 +2,7 @@
 
 ## 设计状态
 
-本文记录会话自动/手动切换的架构，依据 [requirements.md](requirements.md) 中已确认的需求和 DSH `0.3.0-rc.2` Client API。新包名为 `@local/dsh-session-auto-switch`，Loader entry ID 为 `dsh-session-auto-switch`。旧包安装状态和旧 entry 的用户配置不随项目重命名迁移。
+本文记录会话自动/手动切换的架构，依据 [requirements.md](requirements.md) 中已确认的需求和 DSH `0.3.0-rc.2` Client API。公开包名和 Loader entry ID 均为 `dsh-session-auto-switch`。
 
 ## 目标与边界
 
@@ -61,7 +61,7 @@ DSH 没有把多服务快照与导航合并为原子操作的 API。协调器合
 
 ### 包装与加载
 
-- `package.json`：声明 `@local/dsh-session-auto-switch` bundle、Web Client 注入依赖、`immediately: true`、`engines.dsh` 兼容范围和文件导出。
+- `package.json`：声明 `dsh-session-auto-switch` bundle、Web Client 注入依赖、`immediately: true`、`engines.dsh` 兼容范围和文件导出。
 - `cordis.patch.yml`：向 bundle 插入插件行。
 - `src/candidate-policy.js`：导出无副作用的候选筛选与排序函数，只依赖显式快照输入。
 - `src/coordinator.js`：导出订阅协调逻辑，负责自动评估、提示阶段、实时配置更新、手动点击的即时复核、导航和清理。

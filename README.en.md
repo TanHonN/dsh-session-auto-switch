@@ -27,10 +27,12 @@ npm test
 
 The test command rebuilds `dist/client.js` from `src/` and runs the Node.js built-in tests. Static plugin resources live in `assets/`. Tests use Node's built-in runner; the DSH bundle manifest declares its Host schema dependency for installation.
 
-## Local bundle
+GitHub Actions runs tests on Node.js 22 and 26 for pull requests to `main` and pushes to `main`. It audits dependencies, scans for secrets, and checks the generated package contents against the install archive in `dist/`. Pushing a tag that matches the version in `package.json`, such as `v0.1.0`, creates a GitHub Release with the verified archive after the checks pass.
 
-The workspace directory is a local DSH bundle for `^0.3.0-rc.2`. From **Plugins** > **Add plugin**, select the installation archive in `dist/` or point DSH at this directory after building. Open the bundle page and use its **Configure** section to set the switch speed and other options; the default speed is **Slow**. Disable or remove it in Plugin Manager; there is no per-session pause control.
+## Installation
+
+The bundle requires DSH `^0.3.0-rc.2`. From **Plugins** > **Add plugin**, enter the npm package name `dsh-session-auto-switch` or select the `.tgz` from [GitHub Releases](https://github.com/TanHonN/dsh-session-auto-switch/releases). For local development, use the archive in `dist/` or point DSH at this directory after building. Open **Configure** on the bundle page to set the switch speed and other options. The default speed is **Slow**. Use Plugin Manager to disable or remove the bundle.
 
 If a save fails, for example because another page saved first, your edits are kept. Review the settings and select **Save** again when ready; the plugin does not retry automatically.
 
-The renamed bundle has a new package name and Loader entry ID. If you installed the old Session auto-jump bundle, disable or remove it before enabling this one to avoid duplicate switching. Reapply any custom settings on the new bundle page; the old entry's settings are not migrated automatically.
+If you installed Session auto-jump or the local preview `@local/dsh-session-auto-switch`, disable or remove the old bundle before enabling this release. Review and reapply any custom settings on the new bundle page.

@@ -10,7 +10,7 @@ import { getCueTiming, REDUCED_MOTION_QUERY } from '../src/switch-cue.js'
 import { createUiComponents } from '../src/ui.js'
 
 const ENTRY_ID = 'dsh-session-auto-switch'
-const PACKAGE_NAME = `@local/${ENTRY_ID}`
+const PACKAGE_NAME = 'dsh-session-auto-switch'
 const SWITCH_BUTTON_ID = `${ENTRY_ID}-button`
 const SLOW_PREVIEW_MS = 700
 const SLOW_FADE_MS = 900

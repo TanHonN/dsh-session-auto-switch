@@ -1,3 +1,4 @@
 /.tmp/
 /.memory/collaboration/
 /.pnpm-store/
+/node_modules/

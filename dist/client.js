@@ -1,5 +1,5 @@
 window.__ModuleLoader__.load({
-  id: "@local/dsh-session-auto-switch",
+  id: "dsh-session-auto-switch",
   factory(require) {
     const React = require('react')
     // src/candidate-policy.js
@@ -1219,6 +1219,6 @@ window.__ModuleLoader__.load({
         },
       }
     }
-    return createPlugin(React, "@local/dsh-session-auto-switch")
+    return createPlugin(React, "dsh-session-auto-switch")
   },
 })

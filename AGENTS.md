@@ -10,6 +10,8 @@ This workspace contains `dsh-session-auto-switch`, a DeepSeek Harness plugin for
 - `src/shortcuts.js` registers the manual command with DSH; `src/shortcut-settings.js` renders the inline keyboard recorder. DSH shortcut preferences are separate from the Host config form.
 - `assets/` contains static plugin resources such as the icon and locale metadata; `dist/` contains generated bundle artifacts and must be rebuilt rather than edited by hand.
 - `tests/` contains Node.js built-in test-runner checks for the shipped Client module.
+- `.github/workflows/ci.yml` invokes the shared checks, `.github/workflows/verify.yml` runs tests/security/package validation, and `.github/workflows/release.yml` creates GitHub Releases for version tags.
+- `package-lock.json` pins the npm dependency tree used by CI; `node_modules/` is disposable and ignored.
 - Start with `.memory/MEMORY.md` for project knowledge and local collaboration rules. Read and maintain project memory using the `filetree-memory` skill. Local collaboration notes under `.memory/collaboration/` are ignored by Git.
 - `.tmp/` is for disposable investigation and generated artifacts; it is ignored by Git.
 
@@ -22,3 +24,4 @@ This workspace contains `dsh-session-auto-switch`, a DeepSeek Harness plugin for
 - Use the DSH Client services for current selection, running status, unread state, and navigation. Do not infer session identity from DOM or URLs.
 - Update `docs/requirements.md` and `.memory/domain/dsh-session-navigation.md` when a behavior or DSH API assumption changes.
 - Run `npm test` (Node.js built-in tests) after changes to the navigation rules.
+- Tag releases as `v<package.json version>`; the release workflow attaches the verified install archive to GitHub Releases. npm and DSH marketplace publishing remain separate user-directed steps.

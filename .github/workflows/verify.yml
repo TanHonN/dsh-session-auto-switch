@@ -1,0 +1,122 @@
+name: Verify
+
+on:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: Tests (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22.x, 26.x]
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Install locked dependencies
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Run tests
+        run: npm test
+      - name: Check JavaScript syntax
+        run: |
+          node --check index.js
+          node --check dist/client.js
+      - name: Verify generated bundle is current
+        run: |
+          git ls-files --error-unmatch dist/client.js > /dev/null
+          git diff --exit-code -- dist/client.js
+
+  security:
+    name: Dependency and secret scans
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out full history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.x
+          cache: npm
+          cache-dependency-path: package-lock.json
+      - name: Audit locked dependencies
+        run: npm audit --audit-level=high
+      - name: Download and verify Gitleaks
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=8.30.1
+          archive="$RUNNER_TEMP/gitleaks_${version}_linux_x64.tar.gz"
+          curl --fail --location --silent --show-error \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${version}/gitleaks_${version}_linux_x64.tar.gz" \
+            --output "$archive"
+          printf '%s  %s\n' \
+            '551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb' \
+            "$archive" | sha256sum --check
+          tar -xzf "$archive" -C "$RUNNER_TEMP" gitleaks
+      - name: Scan repository history and release archive
+        run: |
+          "$RUNNER_TEMP/gitleaks" git --redact=100 --max-archive-depth=2 \
+            --log-opts='--all HEAD' "$GITHUB_WORKSPACE"
+          "$RUNNER_TEMP/gitleaks" dir --redact=100 --max-archive-depth=2 "$GITHUB_WORKSPACE/dist"
+
+  package:
+    name: Verify install archive
+    needs: [test, security]
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up Node.js
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26.x
+      - name: Rebuild and compare packed contents
+        shell: bash
+        run: |
+          set -euo pipefail
+          version="$(node -p 'require("./package.json").version')"
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            printf 'Tag %s must match package version v%s\n' "$GITHUB_REF_NAME" "$version" >&2
+            exit 1
+          fi
+          npm run build
+          git diff --exit-code -- dist/client.js
+          archive="dsh-session-auto-switch-${version}.tgz"
+          committed="dist/$archive"
+          generated_dir="$RUNNER_TEMP/generated-package"
+          unpacked="$RUNNER_TEMP/unpacked-package"
+          mkdir -p "$generated_dir" "$unpacked/committed" "$unpacked/generated"
+          test -f "$committed"
+          npm pack --ignore-scripts --pack-destination "$generated_dir" --silent
+          tar -xzf "$committed" -C "$unpacked/committed"
+          tar -xzf "$generated_dir/$archive" -C "$unpacked/generated"
+          diff -r "$unpacked/committed/package" "$unpacked/generated/package"
+      - name: Upload verified release archive
+        if: github.ref_type == 'tag'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: dsh-install-archive
+          path: ${{ runner.temp }}/generated-package/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
