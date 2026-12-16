@@ -1,0 +1,52 @@
+{
+  "name": "@local/dsh-session-auto-switch",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Switch to DeepSeek Harness sessions waiting for an answer or approval, or with unread completions, automatically or from the composer.",
+  "keywords": ["dsh", "deepseek-harness", "session", "auto-switch", "unread-sessions"],
+  "type": "module",
+  "engines": {
+    "dsh": "^0.3.0-rc.2"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./client": "./dist/client.js",
+    "./locale/*.json": "./assets/locale/*.json",
+    "./icon": "./assets/icon.svg"
+  },
+  "files": [
+    "index.js",
+    "cordis.patch.yml",
+    "assets",
+    "dist/client.js",
+    "src",
+    "scripts/build-client.mjs",
+    "README.md",
+    "README.en.md",
+    "docs"
+  ],
+  "scripts": {
+    "build": "node scripts/build-client.mjs",
+    "test": "node scripts/build-client.mjs && node --test"
+  },
+  "dsh": {
+    "bundle": {
+      "patch": "./cordis.patch.yml"
+    },
+    "client": {
+      "platform": "web",
+      "immediately": true,
+      "inject": [
+        "@deepseek-ai/dsh-client-ui-session-status",
+        "@deepseek-ai/dsh-client-ui-workspace",
+        "@deepseek-ai/dsh-client-ui-conversation",
+        "@deepseek-ai/dsh-client-ui-plugin-manager",
+        "@deepseek-ai/dsh-client-ui-settings",
+        "@deepseek-ai/dsh-client-shortcuts"
+      ]
+    }
+  },
+  "dependencies": {
+    "@deepseek-ai/schemastery": "~3.20.0"
+  }
+}

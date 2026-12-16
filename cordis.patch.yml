@@ -1,0 +1,3 @@
+- insert:
+    - id: dsh-session-auto-switch
+      name: '@local/dsh-session-auto-switch'
