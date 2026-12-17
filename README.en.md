@@ -6,9 +6,13 @@
 
 Both modes prioritize sessions actively waiting for you. Within each group, **Recent** or **Farthest** uses the session's last update time, not its creation time. The same pending request can trigger automatic switching only once per plugin load; you can still switch back manually. In the bundle's **Configure** section in Plugin Manager, you can toggle the manual button, automatic switching, and the switch cue, choose the switch speed, or change the sort order. All three toggles default to on, the default speed is **Slow**, and the default order is **Recent**. Select **Save** to apply changes.
 
-The plugin uses DSH's Session catalog, unified Session status, and Workspace navigation services. It does not answer questions, grant approvals, stop or resume work, submit prompts, edit conversations, or mark Sessions read. Only active DSH interaction requests count as waiting—not questions in ordinary messages, read-only reviews, or prompts the agent has already continued past. Both modes wait for the Session list and reading-state baseline. Automatic switching does not inspect whether text is currently being edited in the composer.
+The plugin uses DSH's Session catalog, unified Session status, and Workspace navigation services. It does not answer questions, grant approvals, stop or resume work, submit prompts, edit conversations, or mark Sessions read. Only active DSH interaction requests count as waiting—not questions in ordinary messages, read-only reviews, or prompts the agent has already continued past. Both modes exclude archived sessions and wait for the Session list, reading state, and archive list to be ready. Automatic switching does not inspect whether text is currently being edited in the composer.
 
-With **Switch cue** on, automatic and manual switches show a stationary highlight around the full rounded border of the normal composer and at the end of the target's sidebar row, where visible. **Fast** brightens for 300 ms, switches, then fades out over 550 ms. **Slow** brightens for 400 ms, holds for 300 ms, switches, then eases in and out over 900 ms. Slow is the default. A manual preview is canceled if the current session or best target changes before navigation. After navigation, a state update that produces a new automatic target immediately replaces the current fade with a new preview. The glow adapts to light and dark themes and does not decorate question or approval cards. Turning the cue off preserves navigation without the glow or its delay. The same applies when Reduce Motion is on or the runtime cannot detect that preference.
+Automatic switches, button clicks, and keyboard shortcuts all use **Switch speed**. **Fast** waits 300 ms and **Slow** (the default) waits 700 ms. When the wait ends, the plugin checks the current session and target again before switching.
+
+**Switch cue** is on by default. The glow follows the full rounded borders of the normal composer and the target sidebar row, where visible. In Fast mode it brightens during the wait and fades over 550 ms after switching. In Slow mode it brightens for 400 ms, holds for 300 ms, and fades over 900 ms after switching. The glow adapts to light and dark themes and does not decorate question or approval cards. If a new automatic target becomes eligible during a fade, its preview replaces the fade.
+
+The same wait applies when the cue is off, Reduce Motion is on, or the runtime cannot detect the preference. If you change cue visibility during the wait, the switch keeps its original timing.
 
 ## Manual switch shortcut
 
@@ -27,7 +31,7 @@ npm test
 
 The test command rebuilds `dist/client.js` from `src/` and runs the Node.js built-in tests. Static plugin resources live in `assets/`. Tests use Node's built-in runner; the DSH bundle manifest declares its Host schema dependency for installation.
 
-GitHub Actions runs tests on Node.js 22 and 26 for pull requests to `main` and pushes to `main`. It audits dependencies, scans for secrets, and checks the generated package contents against the install archive in `dist/`. Pushing a tag that matches the version in `package.json`, such as `v0.1.0`, creates a GitHub Release with the verified archive after the checks pass.
+GitHub Actions runs tests on Node.js 22 and 26 for pull requests to `main` and pushes to `main`. It audits dependencies, scans for secrets, and checks the generated package contents against the install archive in `dist/`. Pushing a tag that matches the version in `package.json`, such as `v0.1.1`, creates a GitHub Release with the verified archive after the checks pass.
 
 ## Installation
 

@@ -1,6 +1,6 @@
 {
   "name": "dsh-session-auto-switch",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Switch to DeepSeek Harness sessions waiting for an answer or approval, or with unread completions, automatically or from the composer.",
   "repository": {
     "type": "git",
@@ -40,6 +40,7 @@
       "platform": "web",
       "immediately": true,
       "inject": [
+        "@deepseek-ai/dsh-api-workspace-controller",
         "@deepseek-ai/dsh-client-ui-session-status",
         "@deepseek-ai/dsh-client-ui-workspace",
         "@deepseek-ai/dsh-client-ui-conversation",

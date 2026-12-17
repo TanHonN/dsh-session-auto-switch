@@ -29,6 +29,7 @@ window.__ModuleLoader__.load({
       for (const id of listState.ids) {
         const row = byId[id]
         if (typeof id !== 'string' || row?.id !== id || id === sessionId) continue
+        if (options.archivedSessionIds?.has(id)) continue
         if (row.blank !== false || row.origin === 'subagent' || row.origin === 'side') continue
         if (!Number.isFinite(row.updatedAt)) continue
 
@@ -131,15 +132,14 @@ window.__ModuleLoader__.load({
 
     const INPUT_MARKER = '.dsh-session-auto-switch-cue[data-seat="input"]'
     const INPUT_OUTLINE = `[data-composer-card]:has(${INPUT_MARKER})::before`
+    const SIDEBAR_MARKER = '.dsh-session-auto-switch-cue[data-seat="sidebar"]'
+    // Host row markup, not a Slot API. Scope the decoration to the row containing our marker.
+    const SIDEBAR_ROW = '[role="treeitem"][data-row-key^="session:"]'
+    const CUE_COLOR = 'var(--dsw-alias-brand-primary, var(--dsw-alias-label-primary, currentColor))'
 
-    const CUE_STYLES = `
-    .dsh-session-auto-switch-cue {
-      --cue-color: var(--dsw-alias-brand-primary, var(--dsw-alias-label-primary, currentColor));
-      pointer-events: none;
-      opacity: 0;
-    }
+    const INPUT_STYLES = `
     ${INPUT_OUTLINE} {
-      --cue-color: var(--dsw-alias-brand-primary, var(--dsw-alias-label-primary, currentColor));
+      --cue-color: ${CUE_COLOR};
       --cue-peak: .92;
       content: "";
       position: absolute;
@@ -154,34 +154,7 @@ window.__ModuleLoader__.load({
       opacity: 0;
       pointer-events: none;
     }
-    .dsh-session-auto-switch-cue[data-seat="sidebar"][data-phase="before"] {
-      animation: dsh-session-auto-switch-brighten var(--cue-rise-duration) ease-out both;
-    }
-    .dsh-session-auto-switch-cue[data-seat="sidebar"][data-phase="after"] {
-      animation: dsh-session-auto-switch-soften var(--cue-fade-duration) var(--cue-fade-easing) both;
-    }
-    .dsh-session-auto-switch-cue[data-seat="sidebar"] {
-      --cue-peak: .86;
-      display: inline-block;
-      box-sizing: border-box;
-      inline-size: 10px;
-      block-size: 10px;
-      border: 2px solid var(--cue-color);
-      border-radius: 999px;
-      box-shadow: 0 0 0 2px color-mix(in srgb, var(--cue-color) 30%, transparent),
-        0 0 8px 2px color-mix(in srgb, var(--cue-color) 56%, transparent),
-        0 0 16px 3px color-mix(in srgb, var(--cue-color) 24%, transparent);
-    }
-    @keyframes dsh-session-auto-switch-brighten {
-      from { opacity: 0; }
-      to { opacity: var(--cue-peak); }
-    }
-    @keyframes dsh-session-auto-switch-soften {
-      from { opacity: var(--cue-peak); }
-      to { opacity: 0; }
-    }
     @media ${REDUCED_MOTION_QUERY} {
-      .dsh-session-auto-switch-cue { display: none; animation: none !important; }
       ${INPUT_OUTLINE} {
         display: none !important;
         animation: none !important;
@@ -189,17 +162,18 @@ window.__ModuleLoader__.load({
     }
     `
 
-    function inputAnimation({ key, phase, timing }) {
+    function inputAnimation({ key, phase, timing, elapsedMs = 0 }) {
       // React remounts the marker for every frame, but the card's pseudo-element
       // may survive a same-phase update. A new animation name restarts its pulse.
       const name = `dsh-session-auto-switch-input-${key}`
       const before = phase === 'before'
       const duration = before ? timing.riseMs : timing.fadeMs
       const easing = before ? 'ease-out' : timing.fadeEasing
+      const delay = elapsedMs > 0 ? ` -${elapsedMs}ms` : ''
       const peak = 'var(--cue-peak)'
       return `
     [data-composer-card]:has(${INPUT_MARKER}[data-cue-frame="${key}"])::before {
-      animation: ${name} ${duration}ms ${easing} both;
+      animation: ${name} ${duration}ms ${easing}${delay} both;
     }
     @keyframes ${name} {
       from { opacity: ${before ? 0 : peak}; }
@@ -208,46 +182,67 @@ window.__ModuleLoader__.load({
     `
     }
 
-    /** Publish exactly one visual phase and timer. Preview expiry asks the coordinator to re-evaluate. */
-    function createCueTimeline(platform, onPreviewElapsed) {
+    function sidebarAnimation({ key, phase, timing, elapsedMs = 0 }) {
+      // A row shadow follows its corners without occupying either of DSH's drag-marker pseudo-elements.
+      const name = `dsh-session-auto-switch-sidebar-${key}`
+      const before = phase === 'before'
+      const duration = before ? timing.riseMs : timing.fadeMs
+      const easing = before ? 'ease-out' : timing.fadeEasing
+      const delay = elapsedMs > 0 ? ` -${elapsedMs}ms` : ''
+      const unlit = 'inset 0 0 0 1.5px transparent, 0 0 6px 1px transparent'
+      const glow = 'inset 0 0 0 1.5px color-mix(in srgb, var(--cue-color) 86%, transparent),\n    0 0 6px 1px color-mix(in srgb, var(--cue-color) 30%, transparent)'
+      return `
+    @media (prefers-reduced-motion: no-preference) {
+      ${SIDEBAR_ROW}:has(${SIDEBAR_MARKER}[data-cue-frame="${key}"]) {
+        --cue-color: ${CUE_COLOR};
+        animation: ${name} ${duration}ms ${easing}${delay} both;
+      }
+      @keyframes ${name} {
+        from { box-shadow: ${before ? unlit : glow}; }
+        to { box-shadow: ${before ? glow : unlit}; }
+      }
+    }
+    `
+    }
+
+    /** Publish visual frames and expire the post-switch fade. */
+    function createCueTimeline(platform) {
       const frames = createSnapshotStore(null)
-      let timer
-      let elapsedPreview = null
+      let fadeTimer
+      let previewedPlan = null
       let sequence = 0
 
-      function cancelTimer() {
-        if (timer !== undefined) platform.clearTimeout(timer)
-        timer = undefined
-        elapsedPreview = null
-      }
-
-      function publish(selection, phase, mode, timing) {
-        cancelTimer()
-        // A new preview of the same destination must restart the CSS animation as well as the timer.
-        const frame = { ...selection, phase, mode, timing, key: ++sequence }
-        const duration = phase === 'before' ? timing.riseMs + timing.holdMs : timing.fadeMs
-        timer = platform.setTimeout(() => {
-          if (frames.getSnapshot() !== frame) return
-          timer = undefined
-          if (phase === 'before') {
-            elapsedPreview = frame
-            onPreviewElapsed()
-          } else {
-            frames.set(null)
-          }
-        }, duration)
-        frames.set(frame)
+      function cancelFade() {
+        if (fadeTimer !== undefined) platform.clearTimeout(fadeTimer)
+        fadeTimer = undefined
       }
 
       return {
         frames,
         clear() {
-          cancelTimer()
+          cancelFade()
+          previewedPlan = null
           frames.set(null)
         },
-        previewElapsed: frame => frame === elapsedPreview,
-        preview: (selection, mode, timing) => publish(selection, 'before', mode, timing),
-        fade: (selection, mode, timing) => publish(selection, 'after', mode, timing),
+        preview(plan, elapsedMs) {
+          if (previewedPlan === plan) return
+          cancelFade()
+          previewedPlan = plan
+          const { selection, mode, timing } = plan
+          // If the cue is re-enabled mid-wait, resume its rise or hold at the current position.
+          frames.set({ ...selection, phase: 'before', mode, timing, elapsedMs: Math.min(elapsedMs, timing.riseMs), key: ++sequence })
+        },
+        fade(selection, mode, timing) {
+          cancelFade()
+          previewedPlan = null
+          const frame = { ...selection, phase: 'after', mode, timing, key: ++sequence }
+          fadeTimer = platform.setTimeout(() => {
+            if (frames.getSnapshot() !== frame) return
+            fadeTimer = undefined
+            frames.set(null)
+          }, timing.fadeMs)
+          frames.set(frame)
+        },
       }
     }
 
@@ -267,19 +262,14 @@ window.__ModuleLoader__.load({
           if (active === null) return null
           const isInput = seat === 'input'
           return h(Fragment, null,
-            h('style', null, isInput ? CUE_STYLES + inputAnimation(active) : CUE_STYLES),
+            h('style', null, isInput ? INPUT_STYLES + inputAnimation(active) : sidebarAnimation(active)),
             h('span', {
               key: active.key,
-              hidden: isInput,
+              hidden: true,
               className: 'dsh-session-auto-switch-cue',
               'data-seat': seat,
               'data-phase': active.phase,
-              'data-cue-frame': isInput ? active.key : undefined,
-              style: isInput ? undefined : {
-                '--cue-rise-duration': `${active.timing.riseMs}ms`,
-                '--cue-fade-duration': `${active.timing.fadeMs}ms`,
-                '--cue-fade-easing': active.timing.fadeEasing,
-              },
+              'data-cue-frame': active.key,
               'aria-hidden': true,
             }),
           )
@@ -290,13 +280,14 @@ window.__ModuleLoader__.load({
     }
 
     // src/coordinator.js
-    /** Observe DSH state and own navigation; the cue timeline only tracks visual phases. */
+    /** Observe DSH state, schedule navigation, and revalidate each switch before opening. */
     function installCoordinator(ctx, config, motionPlatform = globalThis) {
       const list = ctx.sessions.list
+      const workspaceList = ctx.workspaces.list
       const sessionStatus = ctx.uiSession.sessionStatus
       const readingReady = sessionStatus.readingReady
       const manualTarget = createSnapshotStore(null)
-      const cue = createCueTimeline(motionPlatform, reconcile)
+      const cue = createCueTimeline(motionPlatform)
       const questions = watchQuestionCards(reconcile)
       const automaticallyOpenedRequests = new Set()
 
@@ -305,15 +296,21 @@ window.__ModuleLoader__.load({
         return value === undefined ? fallback : value
       }
       const canAnimate = () => read('showSwitchCue', true) !== false && motionPreference?.matches === false
+      const now = () => motionPlatform.performance?.now() ?? Date.now()
       let motionPreference
+      let pendingSwitch = null
+      let navigationTimer
       let active = false
       let evaluating = false
       let evaluateAgain = false
       let opening = false
 
       function readInputs() {
+        const workspace = workspaceList.getSnapshot()
         return {
           catalog: list.getSnapshot(),
+          archivedSessionIds: workspace.phase === 'ready' && workspace.state === 'idle' && Array.isArray(workspace.archivedSessionIds)
+            ? new Set(workspace.archivedSessionIds) : null,
           statuses: sessionStatus.getSnapshot(),
           ready: readingReady.getSnapshot(),
           targetOrder: read('targetOrder', 'recent'),
@@ -321,16 +318,51 @@ window.__ModuleLoader__.load({
         }
       }
 
-      function choose({ catalog, statuses, ready, targetOrder }, mode) {
+      function choose({ catalog, archivedSessionIds, statuses, ready, targetOrder }, mode) {
+        if (archivedSessionIds === null) return null
         const automatic = mode === 'automatic'
         return selectCandidate(catalog, statuses, ready, {
+          archivedSessionIds,
           targetOrder,
           requireRunningCurrent: automatic,
           skippedRequestKeys: automatic ? automaticallyOpenedRequests : undefined,
         })
       }
 
-      function openSelection(selection, mode, timing) {
+      function clearPendingSwitch() {
+        if (navigationTimer !== undefined) motionPlatform.clearTimeout(navigationTimer)
+        navigationTimer = undefined
+        pendingSwitch = null
+      }
+
+      function cancelSwitch() {
+        clearPendingSwitch()
+        cue.clear()
+      }
+
+      function refreshCue() {
+        if (!canAnimate()) cue.clear()
+        else if (pendingSwitch !== null) {
+          cue.preview(pendingSwitch, Math.max(0, now() - pendingSwitch.startedAt))
+        }
+      }
+
+      function scheduleSwitch(selection, mode, timing) {
+        clearPendingSwitch()
+        const plan = { selection, mode, timing, startedAt: now(), elapsed: false }
+        pendingSwitch = plan
+        navigationTimer = motionPlatform.setTimeout(() => {
+          if (pendingSwitch !== plan) return
+          navigationTimer = undefined
+          plan.elapsed = true
+          reconcile()
+        }, timing.riseMs + timing.holdMs)
+        if (canAnimate()) cue.preview(plan, 0)
+        else cue.clear()
+      }
+
+      function openSelection(selection, { mode, timing }) {
+        clearPendingSwitch()
         const { targetId, requestKey } = selection
         const remember = mode === 'automatic' && requestKey !== null
         if (remember) automaticallyOpenedRequests.add(requestKey)
@@ -345,51 +377,47 @@ window.__ModuleLoader__.load({
           opening = false
         }
 
-        if (active && timing && canAnimate() && mainViewSessionId(list.getSnapshot()) === targetId) {
+        if (active && canAnimate() && mainViewSessionId(list.getSnapshot()) === targetId) {
           cue.fade(selection, mode, timing)
         } else {
           cue.clear()
         }
       }
 
-      function reconcileCue(inputs, manual) {
+      function reconcileSwitch(inputs, manual) {
+        let plan = pendingSwitch
+        const current = mainViewSessionId(inputs.catalog)
+        if (plan !== null && current !== plan.selection.sessionId) {
+          const wasAutomatic = plan.mode === 'automatic'
+          cancelSwitch()
+          // A user navigation invalidates the old automatic source, but the new
+          // running source still needs its own automatic evaluation. Manual
+          // gestures must never be replaced with an automatic jump.
+          if (!wasAutomatic) return
+          plan = null
+        }
+        const autoJump = read('autoJump', true) === true
         const frame = cue.frames.getSnapshot()
-        const mode = frame?.mode ?? 'automatic'
-        if (frame !== null) {
-          const expectedView = frame.phase === 'before' ? frame.sessionId : frame.targetId
-          if (mainViewSessionId(inputs.catalog) !== expectedView) {
-            // A departure invalidates the old cue; do not initiate another switch in this pass.
-            cue.clear()
-            return
-          }
-        }
-        if (mode === 'automatic' && read('autoJump', true) !== true) {
+        if (frame?.phase === 'after' && (frame.targetId !== current || (frame.mode === 'automatic' && !autoJump))) {
           cue.clear()
+        }
+        const mode = plan?.mode ?? 'automatic'
+        if (mode === 'automatic' && !autoJump) {
+          if (plan !== null) cancelSwitch()
           return
         }
-
-        const animated = canAnimate()
-        const timing = getCueTiming(inputs.switchSpeed)
-        if (frame?.phase === 'after') {
-          if (!animated) cue.clear()
-          if (read('autoJump', true) !== true) return
-          const nextAutomatic = choose(inputs, 'automatic')
-          if (nextAutomatic === null) return
-          if (animated) cue.preview(nextAutomatic, 'automatic', timing)
-          else openSelection(nextAutomatic, 'automatic', null)
-          return
-        }
-
         const selection = mode === 'manual' ? manual : choose(inputs, mode)
-        const sameTargetPreview = frame?.phase === 'before' && sameSelection(selection, frame)
-        const samePreview = sameTargetPreview && frame.timing === timing
-        // Manual gestures must not change destinations; automatic previews may be replaced by a new best target.
-        if (selection === null || (mode === 'manual' && !sameTargetPreview)) {
-          cue.clear()
-        } else if (!animated || (samePreview && cue.previewElapsed(frame))) {
-          openSelection(selection, mode, animated ? frame.timing : null)
-        } else if (!samePreview) {
-          cue.preview(selection, mode, timing)
+        const sameTarget = plan !== null && sameSelection(selection, plan.selection)
+        // A manual gesture keeps its chosen destination. Automatic switches can follow a new best target.
+        if (selection === null || (mode === 'manual' && !sameTarget)) {
+          if (plan !== null) cancelSwitch()
+          return
+        }
+        const timing = getCueTiming(inputs.switchSpeed)
+        if (!sameTarget || plan.timing !== timing) {
+          scheduleSwitch(selection, mode, timing)
+        } else if (plan.elapsed) {
+          openSelection(selection, plan)
         }
       }
 
@@ -412,7 +440,7 @@ window.__ModuleLoader__.load({
             if (manual?.sessionId !== previous?.sessionId || manual?.targetId !== previous?.targetId) {
               manualTarget.set(manual === null ? null : { sessionId: manual.sessionId, targetId: manual.targetId })
             }
-            if (active && !evaluateAgain && !opening) reconcileCue(inputs, manual)
+            if (active && !evaluateAgain && !opening) reconcileSwitch(inputs, manual)
           } while (active && evaluateAgain)
         } finally {
           evaluating = false
@@ -422,7 +450,7 @@ window.__ModuleLoader__.load({
       ctx.effect(() => {
         const cleanups = [
           () => manualTarget.set(null),
-          cue.clear,
+          cancelSwitch,
           () => automaticallyOpenedRequests.clear(),
           questions.clear,
         ]
@@ -433,16 +461,18 @@ window.__ModuleLoader__.load({
         try {
           motionPreference = motionPlatform.matchMedia?.(REDUCED_MOTION_QUERY)
           if (motionPreference?.addEventListener) {
-            motionPreference.addEventListener('change', reconcile)
-            cleanups.push(() => motionPreference.removeEventListener('change', reconcile))
+            motionPreference.addEventListener('change', refreshCue)
+            cleanups.push(() => motionPreference.removeEventListener('change', refreshCue))
           }
           cleanups.push(list.subscribe(reconcile))
+          cleanups.push(workspaceList.subscribe(reconcile))
           cleanups.push(sessionStatus.subscribe(reconcile))
           cleanups.push(readingReady.subscribe(reconcile))
-          for (const field of ['autoJump', 'showSwitchCue', 'switchSpeed', 'targetOrder']) {
+          for (const field of ['autoJump', 'switchSpeed', 'targetOrder']) {
             const ref = config?.[field]
             if (ref?.subscribe) cleanups.push(ref.subscribe(reconcile))
           }
+          if (config?.showSwitchCue?.subscribe) cleanups.push(config.showSwitchCue.subscribe(refreshCue))
           active = true
           reconcile()
         } catch (error) {
@@ -460,8 +490,7 @@ window.__ModuleLoader__.load({
           if (!active || opening) return false
           const current = readInputs()
           if (!sameSelection(choose(current, 'manual'), selection)) return false
-          if (canAnimate()) cue.preview(selection, 'manual', getCueTiming(current.switchSpeed))
-          else openSelection(selection, 'manual', null)
+          scheduleSwitch(selection, 'manual', getCueTiming(current.switchSpeed))
           return true
         }
       }
@@ -526,12 +555,12 @@ window.__ModuleLoader__.load({
       autoJump: 'Automatic switching',
       autoJumpHint: 'Open another eligible session while the current session is running and not waiting for you.',
       showSwitchCue: 'Switch cue',
-      showSwitchCueHint: 'Show the composer and sidebar glow before and after switching. Turn off to switch without the visual cue or its delay.',
+      showSwitchCueHint: 'Show the composer and sidebar glow before and after switching. The selected switch speed always sets the wait.',
       switchSpeed: 'Switch speed',
       fast: 'Fast',
-      fastHint: 'Brighten for 300 ms, switch, then fade out over 550 ms.',
+      fastHint: 'Wait 300 ms before switching. When enabled, the glow brightens during the wait and fades over 550 ms after switching.',
       slow: 'Slow (default)',
-      slowHint: 'Brighten for 400 ms, hold for 300 ms, then switch and ease in and out over 900 ms.',
+      slowHint: 'Wait 700 ms before switching. When enabled, the glow brightens for 400 ms, holds for 300 ms, and fades over 900 ms after switching.',
       shortcutTitle: 'Manually switch sessions',
       shortcutHint: 'Works in this DSH window even when the manual switch button is hidden. Shortcut changes are saved separately on this device.',
       shortcutUnset: 'Not set',
@@ -581,12 +610,12 @@ window.__ModuleLoader__.load({
       autoJump: '自动切换',
       autoJumpHint: '当前会话正在运行且不等待你处理时，自动打开其他符合条件的会话。',
       showSwitchCue: '切换光效',
-      showSwitchCueHint: '切换前后显示输入框和侧栏柔光。关闭后仍可切换，但不显示光效或等待。',
+      showSwitchCueHint: '切换前后显示输入框和侧栏柔光。跳转前的等待时间始终由切换速度决定。',
       switchSpeed: '切换速度',
       fast: '快',
-      fastHint: '渐亮 300 毫秒后切换，再用 550 毫秒淡出。',
+      fastHint: '等待 300 毫秒后切换。开启光效时，等待期间渐亮，切换后用 550 毫秒淡出。',
       slow: '慢（默认）',
-      slowHint: '渐亮 400 毫秒、停留 300 毫秒后切换，再用 900 毫秒缓入缓出。',
+      slowHint: '等待 700 毫秒后切换。开启光效时，渐亮 400 毫秒、停留 300 毫秒，切换后用 900 毫秒淡出。',
       shortcutTitle: '手动切换会话',
       shortcutHint: '隐藏手动切换按钮后，仍可在当前 DSH 窗口使用快捷键。快捷键单独保存在本机。',
       shortcutUnset: '未设置',
@@ -704,13 +733,23 @@ window.__ModuleLoader__.load({
     const MODIFIER_KEY = /^(Control|Alt|Shift|Meta)(Left|Right)$/u
     const modifiersOf = event => [event.ctrlKey && 'control', event.altKey && 'alt',
       event.shiftKey && 'shift', event.metaKey && 'meta'].filter(Boolean)
+    const MODIFIER_NAMES = { Control: 'control', Alt: 'alt', Shift: 'shift', Meta: 'meta' }
+    const MODIFIER_ORDER = ['control', 'alt', 'shift', 'meta']
+    const modifierOf = code => MODIFIER_NAMES[code.match(MODIFIER_KEY)?.[1]]
+
+    function activeModifiers(held, event) {
+      const active = new Set([...held].map(modifierOf))
+      for (const modifier of modifiersOf(event ?? {})) active.add(modifier)
+      return MODIFIER_ORDER.filter(modifier => active.has(modifier))
+    }
 
     /** Convert focused recorder events into a released physical combination. */
     function createShortcutCapture({ supportsPair, allowCommandDeadKey, capture, reject }) {
       const held = new Set()
+      const heldModifiers = new Set()
       let pending = null
       let deadKey = false
-      const reset = () => { held.clear(); pending = null; deadKey = false }
+      const reset = () => { held.clear(); heldModifiers.clear(); pending = null; deadKey = false }
       return {
         reset,
         down(event) {
@@ -720,11 +759,17 @@ window.__ModuleLoader__.load({
           if (composing) { reset(); return false }
           if (event.key === 'Dead' && !commandDeadKey) { reset(); deadKey = true; return false }
           if (deadKey && !MODIFIER_KEY.test(event.code)) { deadKey = false; return false }
+          if (modifierOf(event.code) !== undefined) {
+            heldModifiers.add(event.code)
+            // Modifiers may be pressed after a regular key; keep that overlap if released first.
+            if (pending !== null) pending.modifiers = activeModifiers(heldModifiers, event)
+            return true
+          }
           if (event.code === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) return false
-          if (event.repeat || MODIFIER_KEY.test(event.code)) return true
-          if (held.size === 0) pending = { code: event.code, modifiers: modifiersOf(event) }
+          if (event.repeat) return true
+          if (held.size === 0) pending = { code: event.code, modifiers: activeModifiers(heldModifiers, event) }
           else if (supportsPair && held.size === 1 && pending !== null && !held.has(event.code)) {
-            pending = { ...pending, secondCode: event.code, modifiers: modifiersOf(event) }
+            pending = { ...pending, secondCode: event.code, modifiers: activeModifiers(heldModifiers, event) }
           } else {
             pending = null
             reject(supportsPair ? 'shortcutTooManyKeys' : 'shortcutOneKey')
@@ -733,12 +778,23 @@ window.__ModuleLoader__.load({
           return true
         },
         up(event) {
-          if (!(held.delete(event.code) || (pending && /^Meta(Left|Right)$/u.test(event.code)
-            && pending.modifiers.includes('meta')))) return false
+          const modifier = modifierOf(event.code)
+          if (modifier !== undefined) {
+            const wasHeld = heldModifiers.delete(event.code)
+            const metaReleased = modifier === 'meta' && pending?.modifiers.includes('meta')
+              && ![...heldModifiers].some(code => modifierOf(code) === 'meta')
+            if (!wasHeld && !metaReleased) return false
+            if (metaReleased) {
+              const binding = pending
+              pending = null
+              held.clear()
+              if (binding !== null) capture(binding)
+            }
+            return true
+          }
+          if (!held.delete(event.code)) return false
           const binding = pending
           pending = null
-          // macOS can deliver only the Command release for a key held with it.
-          if (/^Meta(Left|Right)$/u.test(event.code)) held.clear()
           if (binding !== null) capture(binding)
           return true
         },
@@ -1167,7 +1223,7 @@ window.__ModuleLoader__.load({
       const { SessionSwitchButton, SettingsPage } = createUiComponents(React)
       const { InputCue, SidebarCue } = createSwitchCueComponents(React)
       return {
-        inject: ['sessions', 'uiSession', 'uiSession.sessionStatus', 'uiWorkspace', 'slots', 'locale', 'configForms', 'shortcuts'],
+        inject: ['sessions', 'workspaces', 'uiSession', 'uiSession.sessionStatus', 'uiWorkspace', 'slots', 'locale', 'configForms', 'shortcuts'],
         apply(ctx, config) {
           ctx.effect(() => ctx.locale.register(LOCALE_NAMESPACE, { en, zh }), 'dsh-session-auto-switch: dictionaries')
 

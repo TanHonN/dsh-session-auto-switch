@@ -1,9 +1,5 @@
-# Project Memory
+# 项目记忆
 
-Start with [the project index](index/project.md) for file locations and task state. DSH-specific selection and status contracts are recorded in [the session navigation domain note](domain/dsh-session-navigation.md). Project packaging conventions are in [the packaging collaboration rule](collaboration/rule-packaging.md).
+从[项目索引](index/project.md)了解文件位置和项目状态。DSH 会话选择与状态接口契约见[会话导航领域说明](domain/dsh-session-navigation.md)。
 
-The [browser debugging collaboration rule](collaboration/rule-browser-debugging.md) records when to run Web end-to-end checks and how to run them independently.
-
-The [DSH marketplace submission plan](collaboration/plan-dsh-marketplace.md) tracks the separate follow-up to publish the plugin in the DSH marketplace.
-
-Local collaboration notes belong under `.memory/collaboration/`; that directory is intentionally ignored by Git. Disposable probes and generated investigation artifacts belong in `.tmp/`.
+本机协作约定和跨会话待办计划放在 `.memory/collaboration/`，该目录由 Git 忽略，不作为共享项目文档提交。临时调查和生成材料放在 `.tmp/`，同样由 Git 忽略。

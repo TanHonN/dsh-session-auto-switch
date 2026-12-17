@@ -123,6 +123,29 @@ test('manual selection does not require the main-view session to be running', ()
   assert.equal(selectCandidate(list, statuses, true, { requireRunningCurrent: false })?.targetId, 'candidate')
 })
 
+test('archived pending requests and unread completions are excluded in both selection modes', () => {
+  const rows = [
+    session('main', { retainedBy: { mainView: 1 } }),
+    session('archived-approval', { updatedAt: 30 }),
+    session('archived-unread', { updatedAt: 20 }),
+    session('available-unread', { updatedAt: 10 }),
+  ]
+  const list = {
+    phase: 'ready', ids: rows.map(row => row.id), byId: Object.fromEntries(rows.map(row => [row.id, row])),
+  }
+  const statuses = new Map([
+    ['main', status(true)],
+    ['archived-approval', status(undefined, false, approval('archived-approval', 'a1'))],
+    ['archived-unread', status(false, true)],
+    ['available-unread', status(false, true)],
+  ])
+  const archivedSessionIds = new Set(['archived-approval', 'archived-unread'])
+
+  for (const requireRunningCurrent of [true, false]) {
+    assert.equal(selectCandidate(list, statuses, true, { requireRunningCurrent, archivedSessionIds })?.targetId, 'available-unread')
+  }
+})
+
 test('selection sorts recent or farthest by update time with stable id tie-break', () => {
   const main = session('main', { retainedBy: { mainView: 1 }, updatedAt: 1 })
   const older = session('older', { updatedAt: 10 })
@@ -265,8 +288,13 @@ function configForm(value = { showButton: true, autoJump: true, showSwitchCue: t
   }
 }
 
-function createContext({ list, statuses, readingReady, configValues = {} }) {
+function workspaceSnapshot(archivedSessionIds = [], phase = 'ready', state = 'idle') {
+  return { phase, state, archivedSessionIds }
+}
+
+function createContext({ list, statuses, readingReady, workspace = workspaceSnapshot(), configValues = {} }) {
   const listStore = observable(list)
+  const workspaceStore = observable(workspace)
   const statusStore = observable(statuses)
   const readyStore = observable(readingReady)
   const config = {
@@ -295,6 +323,7 @@ function createContext({ list, statuses, readingReady, configValues = {} }) {
   }
   const ctx = {
     sessions: { list: listStore },
+    workspaces: { list: workspaceStore },
     uiSession: { sessionStatus: Object.assign(statusStore, { readingReady: readyStore }) },
     uiWorkspace: {
       openSession(id) {
@@ -344,7 +373,7 @@ function createContext({ list, statuses, readingReady, configValues = {} }) {
     },
   }
   return {
-    ctx, config, cleanups, listStore, statusStore, readyStore, navigations, registeredSlots, selectMain,
+    ctx, config, cleanups, listStore, workspaceStore, statusStore, readyStore, navigations, registeredSlots, selectMain,
     settingsForm, configFormRequests, shortcutCommands,
   }
 }
@@ -366,15 +395,66 @@ test('coordinator startup waits for both baselines and then auto-navigates', () 
     statuses: new Map([['main', status(true)], ['candidate', status(false, true)]]),
     readingReady: false,
   })
-  const { plugin } = createTestPlugin()
+  const clock = createMotionClock()
+  const { plugin } = createTestPlugin(clock)
 
   plugin.apply(setup.ctx, setup.config)
   assert.deepEqual(setup.navigations, [])
   setup.listStore.setSnapshot({ ...setup.listStore.getSnapshot(), phase: 'ready' })
   assert.deepEqual(setup.navigations, [])
   setup.readyStore.setSnapshot(true)
+  clock.advance(SLOW_PREVIEW_MS)
   assert.deepEqual(setup.navigations, ['candidate'])
   dispose(setup)
+})
+
+test('both navigation modes wait for the archive baseline and respect it when it arrives', t => {
+  const main = session('main', { retainedBy: { mainView: 1 } })
+  const archived = session('archived', { updatedAt: 20 })
+  const available = session('available', { updatedAt: 10 })
+  const setup = createContext({
+    list: { phase: 'ready', ids: ['main', 'archived', 'available'], byId: { main, archived, available } },
+    statuses: new Map([['main', status(true)], ['archived', status(false, true)], ['available', status(false, true)]]),
+    readingReady: true,
+    workspace: workspaceSnapshot([], 'pending', 'loading'),
+  })
+  t.after(() => dispose(setup))
+  const clock = createMotionClock()
+  const { plugin } = createTestPlugin(clock)
+
+  plugin.apply(setup.ctx, setup.config)
+  assert.deepEqual(setup.navigations, [])
+  const manual = setup.registeredSlots.find(entry => entry.spec.id === SWITCH_BUTTON_ID).spec.inject()
+  assert.equal(manual.switchSession('main'), false)
+  setup.workspaceStore.setSnapshot(workspaceSnapshot(['archived']))
+  clock.advance(SLOW_PREVIEW_MS)
+  assert.deepEqual(setup.navigations, ['available'])
+})
+
+test('a previously loaded archive set is not used while the Workspace stream is reconnecting', t => {
+  const main = session('main', { retainedBy: { mainView: 1 } })
+  const target = session('target')
+  const setup = createContext({
+    list: { phase: 'ready', ids: ['main', 'target'], byId: { main, target } },
+    statuses: new Map([['main', status(true)], ['target', status(false, true)]]),
+    readingReady: true,
+    workspace: workspaceSnapshot([], 'ready', 'loading'),
+  })
+  t.after(() => dispose(setup))
+  const clock = createMotionClock()
+  const { plugin } = createTestPlugin(clock)
+
+  plugin.apply(setup.ctx, setup.config)
+  const manual = setup.registeredSlots.find(entry => entry.spec.id === SWITCH_BUTTON_ID).spec.inject()
+  assert.equal(manual.switchSession('main'), false)
+  assert.deepEqual(setup.navigations, [])
+  setup.workspaceStore.setSnapshot(workspaceSnapshot(['target']))
+  assert.equal(manual.switchSession('main'), false)
+  clock.advance(SLOW_PREVIEW_MS)
+  assert.deepEqual(setup.navigations, [])
+  setup.workspaceStore.setSnapshot(workspaceSnapshot())
+  clock.advance(SLOW_PREVIEW_MS)
+  assert.deepEqual(setup.navigations, ['target'])
 })
 
 test('coordinator opens a question when its live channel attaches to the same card', () => {
@@ -387,18 +467,22 @@ test('coordinator opens a question when its live channel attaches to the same ca
     statuses: new Map([['main', status(true)], ['candidate', status(true, false, card)]]),
     readingReady: true,
   })
-  const { plugin } = createTestPlugin()
+  const clock = createMotionClock()
+  const { plugin } = createTestPlugin(clock)
 
   plugin.apply(setup.ctx, setup.config)
   assert.deepEqual(setup.navigations, [])
   assert.equal(card.listenerCount(), 1)
   card.setSnapshot({ ...card.getSnapshot(), channel: 'waterfall' })
+  clock.advance(SLOW_PREVIEW_MS)
   assert.deepEqual(setup.navigations, ['candidate'])
   setup.statusStore.setSnapshot(new Map([
     ['main', status(true)], ['candidate', status(true, false, card)], ['unread', status(false, true)],
   ]))
+  clock.advance(SLOW_PREVIEW_MS)
   assert.deepEqual(setup.navigations, ['candidate'])
   card.setSnapshot({ ...card.getSnapshot(), state: 'continued', channel: 'rpc' })
+  clock.advance(SLOW_PREVIEW_MS)
   assert.deepEqual(setup.navigations, ['candidate', 'unread'])
   setup.statusStore.setSnapshot(new Map([['main', status(true)], ['candidate', status(true)]]))
   assert.equal(card.listenerCount(), 0)
@@ -420,12 +504,15 @@ test('a running main-view request prevents automatic switching but not manual na
     ]),
     readingReady: true,
   })
-  const { plugin } = createTestPlugin()
+  const clock = createMotionClock()
+  const { plugin } = createTestPlugin(clock)
 
   plugin.apply(setup.ctx, setup.config)
   const navigation = setup.registeredSlots.find(slot => slot.spec.id === SWITCH_BUTTON_ID)
+  clock.advance(SLOW_PREVIEW_MS)
   assert.deepEqual(setup.navigations, [])
   assert.equal(navigation.spec.inject().switchSession('main'), true)
+  clock.advance(SLOW_PREVIEW_MS)
   assert.deepEqual(setup.navigations, ['candidate'])
   dispose(setup)
 })
@@ -440,7 +527,8 @@ test('the same request cannot auto-navigate again even if republished, but a new
     statuses: new Map([['main', status(true)], ['candidate', status(true, false, card)], ['completed', status(false)]]),
     readingReady: true,
   })
-  const { plugin } = createTestPlugin()
+  const clock = createMotionClock()
+  const { plugin } = createTestPlugin(clock)
   const publish = (pending, completedUnread = false) => setup.statusStore.setSnapshot(new Map([
     ['main', status(true)],
     ['candidate', completedUnread ? status(false, true, pending) : status(true, false, pending)],
@@ -448,19 +536,25 @@ test('the same request cannot auto-navigate again even if republished, but a new
   ]))
 
   plugin.apply(setup.ctx, setup.config)
+  clock.advance(SLOW_PREVIEW_MS)
   assert.deepEqual(setup.navigations, ['candidate'])
   setup.selectMain('main')
   assert.deepEqual(setup.navigations, ['candidate'])
   publish(undefined)
   publish(question('candidate', 'q1'), true)
+  clock.advance(SLOW_PREVIEW_MS)
   assert.deepEqual(setup.navigations, ['candidate', 'completed'])
 
   const navigation = setup.registeredSlots.find(slot => slot.spec.id === SWITCH_BUTTON_ID)
   assert.equal(navigation.spec.inject().switchSession('completed'), true)
+  clock.advance(SLOW_PREVIEW_MS)
   assert.deepEqual(setup.navigations, ['candidate', 'completed', 'candidate'])
   publish(question('candidate', 'q1'))
   setup.selectMain('main')
+  clock.advance(SLOW_PREVIEW_MS)
+  assert.deepEqual(setup.navigations, ['candidate', 'completed', 'candidate'])
   publish(question('candidate', 'q2'))
+  clock.advance(SLOW_PREVIEW_MS)
   assert.deepEqual(setup.navigations, ['candidate', 'completed', 'candidate', 'candidate'])
   dispose(setup)
 })
@@ -474,13 +568,16 @@ test('automatic switching can be disabled while manual selection remains availab
     readingReady: true,
     configValues: { autoJump: false },
   })
-  const { plugin } = createTestPlugin()
+  const clock = createMotionClock()
+  const { plugin } = createTestPlugin(clock)
 
   plugin.apply(setup.ctx, setup.config)
   const navigation = setup.registeredSlots.find(slot => slot.spec.id === SWITCH_BUTTON_ID)
+  clock.advance(SLOW_PREVIEW_MS)
   assert.deepEqual(setup.navigations, [])
   assert.deepEqual(navigation.spec.inject().hooks.candidate.getSnapshot(), { sessionId: 'main', targetId: 'candidate' })
   assert.equal(navigation.spec.inject().switchSession('main'), true)
+  clock.advance(SLOW_PREVIEW_MS)
   assert.deepEqual(setup.navigations, ['candidate'])
   assert.equal(setup.registeredSlots.length, 4)
   dispose(setup)
@@ -496,13 +593,15 @@ test('manual selection works while the current Session is idle', () => {
     readingReady: true,
     configValues: { autoJump: false },
   })
-  const { plugin } = createTestPlugin()
+  const clock = createMotionClock()
+  const { plugin } = createTestPlugin(clock)
 
   plugin.apply(setup.ctx, setup.config)
   const navigation = setup.registeredSlots.find(slot => slot.spec.id === SWITCH_BUTTON_ID)
   assert.deepEqual(setup.navigations, [])
   assert.equal(navigation.spec.inject().switchSession('another-session'), false)
   assert.equal(navigation.spec.inject().switchSession('main'), true)
+  clock.advance(SLOW_PREVIEW_MS)
   assert.deepEqual(setup.navigations, ['candidate'])
   dispose(setup)
 })
@@ -540,11 +639,14 @@ test('enabling automatic switching immediately evaluates the current snapshots',
     readingReady: true,
     configValues: { autoJump: false },
   })
-  const { plugin } = createTestPlugin()
+  const clock = createMotionClock()
+  const { plugin } = createTestPlugin(clock)
 
   plugin.apply(setup.ctx, setup.config)
   assert.deepEqual(setup.navigations, [])
   setup.config.autoJump.set(true)
+  assert.equal(clock.pendingTimers(), 1)
+  clock.advance(SLOW_PREVIEW_MS)
   assert.deepEqual(setup.navigations, ['candidate'])
   dispose(setup)
 })
@@ -557,10 +659,12 @@ test('coordinator responds to unread updates and cleans every subscription', () 
     statuses: new Map([['main', status(true)], ['candidate', status(false, false)]]),
     readingReady: true,
   })
-  const { plugin } = createTestPlugin()
+  const clock = createMotionClock()
+  const { plugin } = createTestPlugin(clock)
 
   plugin.apply(setup.ctx, setup.config)
   assert.equal(setup.listStore.listenerCount(), 1)
+  assert.equal(setup.workspaceStore.listenerCount(), 1)
   assert.equal(setup.statusStore.listenerCount(), 1)
   assert.equal(setup.readyStore.listenerCount(), 1)
   assert.equal(setup.config.autoJump.listenerCount(), 1)
@@ -571,9 +675,11 @@ test('coordinator responds to unread updates and cleans every subscription', () 
     ['main', status(true)],
     ['candidate', status(false, true)],
   ]))
+  clock.advance(SLOW_PREVIEW_MS)
   assert.deepEqual(setup.navigations, ['candidate'])
   dispose(setup)
   assert.equal(setup.listStore.listenerCount(), 0)
+  assert.equal(setup.workspaceStore.listenerCount(), 0)
   assert.equal(setup.statusStore.listenerCount(), 0)
   assert.equal(setup.readyStore.listenerCount(), 0)
   assert.equal(setup.config.autoJump.listenerCount(), 0)
@@ -581,6 +687,7 @@ test('coordinator responds to unread updates and cleans every subscription', () 
   assert.equal(setup.config.switchSpeed.listenerCount(), 0)
   assert.equal(setup.config.targetOrder.listenerCount(), 0)
   setup.statusStore.setSnapshot(new Map([['main', status(true)], ['candidate', status(false, true)]]))
+  clock.advance(SLOW_PREVIEW_MS)
   assert.deepEqual(setup.navigations, ['candidate'])
 })
 
@@ -598,6 +705,7 @@ test('coordinator releases earlier subscriptions when setup fails partway throug
 
   assert.throws(() => plugin.apply(setup.ctx, setup.config), /status subscription unavailable/)
   assert.equal(setup.listStore.listenerCount(), 0)
+  assert.equal(setup.workspaceStore.listenerCount(), 0)
   assert.equal(setup.readyStore.listenerCount(), 0)
   dispose(setup)
 })
@@ -613,6 +721,7 @@ function createMotionClock(reduced = false) {
     removeEventListener: (_, listener) => listeners.delete(listener),
   }
   return {
+    performance: { now: () => now },
     matchMedia(query) {
       assert.equal(query, REDUCED_MOTION_QUERY)
       return preference
@@ -716,8 +825,8 @@ for (const mode of ['automatic', 'manual']) {
       assert.deepEqual(before.timing, timing)
       const inputBefore = setup.renderCue('conversation.input.overlay', 'main')
       assert.match(inputBefore.children[0].children[0], new RegExp(`animation: dsh-session-auto-switch-input-\\d+ ${riseMs}ms ease-out both`))
-      const rowBefore = findAll(setup.renderCue('sidebar.session.row.trailing', 'target'), node => node.props.className === 'dsh-session-auto-switch-cue')[0]
-      assert.equal(rowBefore.props.style['--cue-rise-duration'], `${riseMs}ms`)
+      const [rowBeforeCss, rowBeforeMarker] = setup.renderCue('sidebar.session.row.trailing', 'target').children
+      assert.match(rowBeforeCss.children[0], new RegExp(`animation: dsh-session-auto-switch-sidebar-${rowBeforeMarker.props['data-cue-frame']} ${riseMs}ms ease-out both`))
 
       setup.clock.advance(riseMs + holdMs - 1)
       assert.deepEqual(setup.navigations, [])
@@ -728,9 +837,8 @@ for (const mode of ['automatic', 'manual']) {
       assert.equal(after.timing, before.timing)
       const inputAfter = setup.renderCue('conversation.input.overlay', 'target')
       assert.match(inputAfter.children[0].children[0], new RegExp(`animation: dsh-session-auto-switch-input-\\d+ ${fadeMs}ms ${fadeEasing} both`))
-      const rowAfter = findAll(setup.renderCue('sidebar.session.row.trailing', 'target'), node => node.props.className === 'dsh-session-auto-switch-cue')[0]
-      assert.equal(rowAfter.props.style['--cue-fade-duration'], `${fadeMs}ms`)
-      assert.equal(rowAfter.props.style['--cue-fade-easing'], fadeEasing)
+      const [rowAfterCss, rowAfterMarker] = setup.renderCue('sidebar.session.row.trailing', 'target').children
+      assert.match(rowAfterCss.children[0], new RegExp(`animation: dsh-session-auto-switch-sidebar-${rowAfterMarker.props['data-cue-frame']} ${fadeMs}ms ${fadeEasing} both`))
       setup.clock.advance(fadeMs - 1)
       assert.equal(setup.cue.getSnapshot(), after)
       setup.clock.advance(1)
@@ -767,30 +875,42 @@ for (const mode of ['automatic', 'manual']) {
 }
 
 for (const mode of ['automatic', 'manual']) {
-  test(`disabling the cue skips the delay and glow for ${mode} navigation`, t => {
-    const setup = setupAutomaticCue({ configValues: { autoJump: mode === 'automatic', showSwitchCue: false } })
-    t.after(() => dispose(setup))
-    if (mode === 'manual') {
+  for (const { speed, riseMs, holdMs } of SPEED_OPTIONS) {
+    test(`disabling the cue preserves the ${mode} ${speed} navigation delay`, t => {
+      const setup = setupAutomaticCue({ configValues: {
+        autoJump: mode === 'automatic', showSwitchCue: false, switchSpeed: speed,
+      } })
+      t.after(() => dispose(setup))
+      if (mode === 'manual') {
+        assert.equal(setup.slot('conversation.input.right').spec.inject().switchSession('main'), true)
+      }
+      assert.equal(setup.cue.getSnapshot(), null)
+      assert.equal(setup.clock.pendingTimers(), 1)
+      setup.clock.advance(riseMs + holdMs - 1)
       assert.deepEqual(setup.navigations, [])
-      assert.equal(setup.slot('conversation.input.right').spec.inject().switchSession('main'), true)
-    }
-    assert.deepEqual(setup.navigations, ['target'])
-    assert.equal(setup.cue.getSnapshot(), null)
-    assert.equal(setup.clock.pendingTimers(), 0)
-  })
+      setup.clock.advance(1)
+      assert.deepEqual(setup.navigations, ['target'])
+      assert.equal(setup.cue.getSnapshot(), null)
+      assert.equal(setup.clock.pendingTimers(), 0)
+    })
+  }
 
-  test(`turning off the cue during ${mode} preview switches once without a tail`, t => {
+  test(`turning off the cue during ${mode} preview preserves the scheduled switch`, t => {
     const setup = setupAutomaticCue({ configValues: { autoJump: mode === 'automatic' } })
     t.after(() => dispose(setup))
     if (mode === 'manual') setup.slot('conversation.input.right').spec.inject().switchSession('main')
     assert.equal(setup.cue.getSnapshot().phase, 'before')
+    setup.clock.advance(250)
 
     setup.config.showSwitchCue.set(false)
+    assert.equal(setup.cue.getSnapshot(), null)
+    assert.equal(setup.clock.pendingTimers(), 1)
+    setup.clock.advance(SLOW_PREVIEW_MS - 251)
+    assert.deepEqual(setup.navigations, [])
+    setup.clock.advance(1)
     assert.deepEqual(setup.navigations, ['target'])
     assert.equal(setup.cue.getSnapshot(), null)
     assert.equal(setup.clock.pendingTimers(), 0)
-    setup.clock.advance(SLOW_PREVIEW_MS + SLOW_FADE_MS)
-    assert.deepEqual(setup.navigations, ['target'])
   })
 
   test(`turning off the cue clears an in-progress ${mode} fade`, t => {
@@ -807,18 +927,54 @@ for (const mode of ['automatic', 'manual']) {
   })
 }
 
-test('turning the cue back on restores the preview for the next switch', t => {
+for (const showSwitchCue of [true, false]) {
+  test(`a host selection finishes before automatic navigation with the cue ${showSwitchCue ? 'on' : 'off'}`, t => {
+    const idle = session('idle', { retainedBy: { mainView: 1 } })
+    const running = session('running')
+    const pending = session('pending')
+    const setup = createContext({
+      list: { phase: 'ready', ids: ['running', 'idle', 'pending'], byId: { running, idle, pending } },
+      statuses: new Map([
+        ['idle', status(false)], ['running', status(true)], ['pending', status(true, false, approval('pending', 'a1'))],
+      ]),
+      readingReady: true,
+      configValues: { showSwitchCue },
+    })
+    t.after(() => dispose(setup))
+    const clock = createMotionClock()
+    createTestPlugin(clock).plugin.apply(setup.ctx, setup.config)
+
+    // DSH retains the new row before it commits the selection and releases the old row.
+    const catalog = setup.listStore.getSnapshot()
+    setup.listStore.setSnapshot({
+      ...catalog, byId: { ...catalog.byId, running: { ...running, retainedBy: { mainView: 1 } } },
+    })
+    assert.deepEqual(setup.navigations, [])
+    setup.selectMain('running')
+    clock.advance(SLOW_PREVIEW_MS - 1)
+    assert.deepEqual(setup.navigations, [])
+    clock.advance(1)
+    assert.deepEqual(setup.navigations, ['pending'])
+  })
+}
+
+test('turning the cue back on during a pending switch resumes the visual preview', t => {
   const setup = setupAutomaticCue({ configValues: { autoJump: false, showSwitchCue: false } })
   t.after(() => dispose(setup))
-  setup.config.showSwitchCue.set(true)
-  assert.deepEqual(setup.navigations, [])
-
   const manual = setup.slot('conversation.input.right').spec.inject().switchSession
   assert.equal(manual('main'), true)
+  setup.clock.advance(250)
+  assert.equal(setup.cue.getSnapshot(), null)
+  setup.config.showSwitchCue.set(true)
   assert.equal(setup.cue.getSnapshot().phase, 'before')
+  const input = setup.renderCue('conversation.input.overlay', 'main')
+  const row = setup.renderCue('sidebar.session.row.trailing', 'target')
+  for (const tree of [input, row]) assert.match(tree.children[0].children[0], /400ms ease-out -250ms both/)
+  setup.clock.advance(SLOW_PREVIEW_MS - 251)
   assert.deepEqual(setup.navigations, [])
-  setup.clock.advance(SLOW_PREVIEW_MS)
+  setup.clock.advance(1)
   assert.deepEqual(setup.navigations, ['target'])
+  assert.equal(setup.cue.getSnapshot().phase, 'after')
 })
 
 test('cue CSS outlines the full composer card with supported theme tokens', t => {
@@ -832,12 +988,31 @@ test('cue CSS outlines the full composer card with supported theme tokens', t =>
   assert.match(css, /--dsw-alias-label-primary/)
   assert.doesNotMatch(css, /--dsw-alias-state-business-primary/)
   assert.match(css, /--cue-peak: \.92/)
-  assert.match(css, /--cue-peak: \.86/)
   assert.match(outline, /\binset: 0;/)
   assert.match(outline, /border: 2px solid var\(--cue-color\)/)
   assert.match(outline, /border-radius: inherit/)
   assert.match(outline, /pointer-events: none/)
-  assert.match(css, /inline-size: 10px/)
+})
+
+test('sidebar cue animates a rounded outline on the target row without using drag pseudo-elements', t => {
+  const setup = setupAutomaticCue()
+  t.after(() => dispose(setup))
+  const row = 'sidebar.session.row.trailing'
+  const [style, marker] = setup.renderCue(row, 'target').children
+  const css = style.children[0]
+
+  assert.equal(marker.props.hidden, true, 'the slot marker must not occupy the trailing strip')
+  assert.match(css, /@media \(prefers-reduced-motion: no-preference\)/)
+  assert.ok(css.includes(`[role="treeitem"][data-row-key^="session:"]:has(.dsh-session-auto-switch-cue[data-seat="sidebar"][data-cue-frame="${marker.props['data-cue-frame']}"]) {`))
+  assert.doesNotMatch(css, /::(?:before|after)/)
+  assert.match(css, /--dsw-alias-brand-primary.*--dsw-alias-label-primary/)
+  assert.match(css, /from \{ box-shadow: inset 0 0 0 1\.5px transparent/)
+  assert.match(css, /to \{ box-shadow: inset 0 0 0 1\.5px color-mix/)
+
+  setup.clock.advance(SLOW_PREVIEW_MS)
+  const fade = setup.renderCue(row, 'target').children[0].children[0]
+  assert.match(fade, /from \{ box-shadow: inset 0 0 0 1\.5px color-mix/)
+  assert.match(fade, /to \{ box-shadow: inset 0 0 0 1\.5px transparent/)
 })
 
 test('an incoming pending target keeps the sidebar cue without needing the ordinary composer to render', t => {
@@ -878,16 +1053,19 @@ test('a new interaction on the current session cancels a pending automatic switc
   assert.deepEqual(setup.navigations, [])
 })
 
-test('changing main view during the preview cancels it even if the new source is running', t => {
+test('changing main view during an automatic preview re-evaluates the new running source', t => {
   const setup = setupAutomaticCue()
   t.after(() => dispose(setup))
   setup.statusStore.setSnapshot(new Map([
     ['main', status(true)], ['target', status(false, true)], ['other', status(true)],
   ]))
   setup.selectMain('other')
-  setup.clock.advance(SLOW_PREVIEW_MS)
-  assert.equal(setup.cue.getSnapshot(), null)
+  assert.equal(setup.cue.getSnapshot().sessionId, 'other')
+  assert.equal(setup.cue.getSnapshot().targetId, 'target')
+  setup.clock.advance(SLOW_PREVIEW_MS - 1)
   assert.deepEqual(setup.navigations, [])
+  setup.clock.advance(1)
+  assert.deepEqual(setup.navigations, ['target'])
 })
 
 test('manual switching previews the source and target before fading on the new session', t => {
@@ -918,7 +1096,12 @@ test('taking over the same automatic preview restarts both the visual cue and th
   const setup = setupAutomaticCue()
   t.after(() => dispose(setup))
   const seat = 'sidebar.session.row.trailing'
-  const getCueKey = () => setup.renderCue(seat, 'target').children[1].props.key
+  const getRowAnimation = () => {
+    const [style, marker] = setup.renderCue(seat, 'target').children
+    const animation = `dsh-session-auto-switch-sidebar-${marker.props['data-cue-frame']}`
+    assert.ok(style.children[0].includes(`animation: ${animation} 400ms`))
+    return animation
+  }
   function inputAnimationName(sessionId, duration) {
     const [style, marker] = setup.renderCue('conversation.input.overlay', sessionId).children
     assert.equal(marker.props.hidden, true)
@@ -929,13 +1112,13 @@ test('taking over the same automatic preview restarts both the visual cue and th
     assert.ok(css.includes(`@keyframes ${name}`))
     return name
   }
-  const automaticKey = getCueKey()
+  const automaticRowAnimation = getRowAnimation()
   const automaticAnimation = inputAnimationName('main', 400)
   setup.clock.advance(SLOW_PREVIEW_MS - 20)
   const manual = setup.slot('conversation.input.right').spec.inject().switchSession
   assert.equal(manual('main'), true)
   assert.equal(setup.clock.pendingTimers(), 1)
-  assert.notEqual(getCueKey(), automaticKey)
+  assert.notEqual(getRowAnimation(), automaticRowAnimation)
   assert.notEqual(inputAnimationName('main', 400), automaticAnimation)
   setup.clock.advance(20)
   assert.deepEqual(setup.navigations, [])
@@ -1005,7 +1188,7 @@ test('manual cue still works while automatic switching is disabled and the sourc
   assert.equal(setup.cue.getSnapshot().phase, 'after')
 })
 
-test('manual switching skips its cue when reduced motion is already enabled', t => {
+test('manual switching retains its delay when reduced motion is already enabled', t => {
   const main = session('main', { retainedBy: { mainView: 1 } })
   const target = session('target')
   const setup = createContext({
@@ -1022,12 +1205,15 @@ test('manual switching skips its cue when reduced motion is already enabled', t 
   const cue = setup.registeredSlots.find(slot => slot.spec.name === 'conversation.input.overlay').spec.inject().cue
 
   assert.equal(manual.switchSession('main'), true)
+  clock.advance(SLOW_PREVIEW_MS - 1)
+  assert.deepEqual(setup.navigations, [])
+  clock.advance(1)
   assert.deepEqual(setup.navigations, ['target'])
   assert.equal(cue.getSnapshot(), null)
   assert.equal(clock.pendingTimers(), 0)
 })
 
-test('manual switching stays immediate when the runtime has no matchMedia', t => {
+test('manual switching retains its delay when the runtime has no matchMedia', t => {
   const main = session('main', { retainedBy: { mainView: 1 } })
   const target = session('target')
   const setup = createContext({
@@ -1036,13 +1222,17 @@ test('manual switching stays immediate when the runtime has no matchMedia', t =>
     readingReady: true,
     configValues: { autoJump: false },
   })
-  const { plugin } = createTestPlugin({ matchMedia: undefined })
+  const clock = createMotionClock()
+  const { plugin } = createTestPlugin({ ...clock, matchMedia: undefined })
   t.after(() => dispose(setup))
   plugin.apply(setup.ctx, setup.config)
   const manual = setup.registeredSlots.find(slot => slot.spec.id === SWITCH_BUTTON_ID).spec.inject()
   const cue = setup.registeredSlots.find(slot => slot.spec.name === 'conversation.input.overlay').spec.inject().cue
 
   assert.equal(manual.switchSession('main'), true)
+  clock.advance(SLOW_PREVIEW_MS - 1)
+  assert.deepEqual(setup.navigations, [])
+  clock.advance(1)
   assert.deepEqual(setup.navigations, ['target'])
   assert.equal(cue.getSnapshot(), null)
 })
@@ -1054,6 +1244,20 @@ test('manual cue cancels when the source changes before the scheduled switch', t
   const manual = setup.slot('conversation.input.right').spec.inject().switchSession
 
   assert.equal(manual('main'), true)
+  setup.selectMain('other')
+  assert.equal(setup.cue.getSnapshot(), null)
+  setup.clock.advance(SLOW_PREVIEW_MS)
+  assert.deepEqual(setup.navigations, [])
+})
+
+test('manual source changes cancel the gesture without starting automatic navigation', t => {
+  const setup = setupAutomaticCue()
+  t.after(() => dispose(setup))
+  setup.config.autoJump.set(false)
+  const manual = setup.slot('conversation.input.right').spec.inject().switchSession
+
+  assert.equal(manual('main'), true)
+  setup.config.autoJump.set(true)
   setup.selectMain('other')
   assert.equal(setup.cue.getSnapshot(), null)
   setup.clock.advance(SLOW_PREVIEW_MS)
@@ -1075,15 +1279,62 @@ test('manual cue cancels when its target is no longer the best eligible candidat
   assert.deepEqual(setup.navigations, [])
 })
 
-test('turning on reduced motion during a manual preview switches immediately without a tail', t => {
+test('archiving the automatic preview target starts a fresh preview for the remaining candidate', t => {
+  const setup = setupAutomaticCue()
+  t.after(() => dispose(setup))
+  assert.equal(setup.cue.getSnapshot().targetId, 'target')
+  setup.clock.advance(SLOW_PREVIEW_MS - 20)
+
+  setup.workspaceStore.setSnapshot(workspaceSnapshot(['target']))
+  assert.equal(setup.cue.getSnapshot().targetId, 'other')
+  setup.clock.advance(20)
+  assert.deepEqual(setup.navigations, [])
+  setup.clock.advance(SLOW_PREVIEW_MS - 20)
+  assert.deepEqual(setup.navigations, ['other'])
+})
+
+test('archiving the manual preview target cancels the gesture without opening its replacement', t => {
+  const setup = setupAutomaticCue({ configValues: { autoJump: false } })
+  t.after(() => dispose(setup))
+  const { switchSession, hooks } = setup.slot('conversation.input.right').spec.inject()
+  assert.equal(switchSession('main'), true)
+  assert.equal(setup.cue.getSnapshot().targetId, 'target')
+
+  setup.workspaceStore.setSnapshot(workspaceSnapshot(['target']))
+  assert.equal(setup.cue.getSnapshot(), null)
+  assert.equal(hooks.candidate.getSnapshot().targetId, 'other')
+  setup.clock.advance(SLOW_PREVIEW_MS)
+  assert.deepEqual(setup.navigations, [])
+  assert.equal(switchSession('main'), true)
+  setup.clock.advance(SLOW_PREVIEW_MS)
+  assert.deepEqual(setup.navigations, ['other'])
+})
+
+test('a manual switch without a cue checks the latest archive snapshot when the delay expires', t => {
+  const setup = setupAutomaticCue({ configValues: { autoJump: false, showSwitchCue: false } })
+  t.after(() => dispose(setup))
+  const manual = setup.slot('conversation.input.right').spec.inject().switchSession
+  assert.equal(manual('main'), true)
+  setup.clock.advance(SLOW_PREVIEW_MS - 1)
+  setup.workspaceStore.getSnapshot = () => workspaceSnapshot(['target'])
+  setup.clock.advance(1)
+  assert.deepEqual(setup.navigations, [])
+  assert.equal(setup.clock.pendingTimers(), 0)
+})
+
+test('turning on reduced motion during a manual preview preserves the scheduled switch', t => {
   const setup = setupAutomaticCue()
   t.after(() => dispose(setup))
   setup.config.autoJump.set(false)
   const manual = setup.slot('conversation.input.right').spec.inject().switchSession
 
   assert.equal(manual('main'), true)
-  assert.equal(setup.navigations.length, 0)
+  setup.clock.advance(250)
   setup.clock.setReduced(true)
+  assert.equal(setup.cue.getSnapshot(), null)
+  setup.clock.advance(SLOW_PREVIEW_MS - 251)
+  assert.deepEqual(setup.navigations, [])
+  setup.clock.advance(1)
   assert.deepEqual(setup.navigations, ['target'])
   assert.equal(setup.cue.getSnapshot(), null)
   assert.equal(setup.clock.pendingTimers(), 0)
@@ -1103,20 +1354,29 @@ test('manual navigation failure clears its preview and timer', t => {
   assert.equal(setup.clock.pendingTimers(), 0)
 })
 
-test('reduced motion skips the visual cue and the pre-navigation wait', t => {
+test('reduced motion retains the automatic pre-navigation wait', t => {
   const setup = setupAutomaticCue({ reduced: true })
   t.after(() => dispose(setup))
+  assert.equal(setup.cue.getSnapshot(), null)
+  setup.clock.advance(SLOW_PREVIEW_MS - 1)
+  assert.deepEqual(setup.navigations, [])
+  setup.clock.advance(1)
   assert.deepEqual(setup.navigations, ['target'])
   assert.equal(setup.cue.getSnapshot(), null)
   assert.equal(setup.clock.pendingTimers(), 0)
 })
 
-test('turning on reduced motion during the preview opens the still-valid target without a tail', t => {
+test('an automatic switch still revalidates the target after reduced motion hides the cue', t => {
   const setup = setupAutomaticCue()
   t.after(() => dispose(setup))
+  setup.clock.advance(SLOW_PREVIEW_MS - 20)
   setup.clock.setReduced(true)
-  assert.deepEqual(setup.navigations, ['target'])
+  setup.workspaceStore.setSnapshot(workspaceSnapshot(['target']))
   assert.equal(setup.cue.getSnapshot(), null)
+  setup.clock.advance(20)
+  assert.deepEqual(setup.navigations, [])
+  setup.clock.advance(SLOW_PREVIEW_MS - 20)
+  assert.deepEqual(setup.navigations, ['other'])
   assert.equal(setup.clock.pendingTimers(), 0)
 })
 
@@ -1197,7 +1457,7 @@ test('a failed automatic open clears the preview and lets the same pending reque
   assert.equal(setup.cue.getSnapshot().phase, 'after')
 })
 
-test('a runtime without matchMedia navigates without waiting for an invisible preview', t => {
+test('a runtime without matchMedia retains the automatic pre-navigation wait', t => {
   const main = session('main', { retainedBy: { mainView: 1 } })
   const target = session('target', { updatedAt: 2 })
   const setup = createContext({
@@ -1210,6 +1470,9 @@ test('a runtime without matchMedia navigates without waiting for an invisible pr
   t.after(() => dispose(setup))
   plugin.apply(setup.ctx, setup.config)
 
+  clock.advance(SLOW_PREVIEW_MS - 1)
+  assert.deepEqual(setup.navigations, [])
+  clock.advance(1)
   assert.deepEqual(setup.navigations, ['target'])
   const cue = setup.registeredSlots.find(entry => entry.spec.name === 'conversation.input.overlay').spec.inject().cue
   assert.equal(cue.getSnapshot(), null)
@@ -1515,6 +1778,7 @@ test('Host config declares five volatile defaults and manifest dependencies', as
   assert.match(hostSource, /switchSpeed: Schema\.union\(\['fast', 'slow'\]\)\.default\('slow'\)\.volatile\(\)/)
   assert.match(hostSource, /targetOrder: Schema\.union\(\['recent', 'oldest'\]\)\.default\('recent'\)\.volatile\(\)/)
   assert.equal(packageJson.dependencies['@deepseek-ai/schemastery'], '~3.20.0')
+  assert.ok(packageJson.dsh.client.inject.includes('@deepseek-ai/dsh-api-workspace-controller'))
   assert.ok(packageJson.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-conversation'))
   assert.ok(packageJson.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-plugin-manager'))
   assert.ok(packageJson.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-settings'))
@@ -1543,10 +1807,10 @@ test('built Client entry registers the configured plugin and service dependencie
     return react
   })
   assert.deepEqual(Array.from(loadedPlugin.inject), [
-    'sessions', 'uiSession', 'uiSession.sessionStatus', 'uiWorkspace', 'slots', 'locale', 'configForms', 'shortcuts',
+    'sessions', 'workspaces', 'uiSession', 'uiSession.sessionStatus', 'uiWorkspace', 'slots', 'locale', 'configForms', 'shortcuts',
   ])
   assert.equal(typeof loadedPlugin.apply, 'function')
-  assert.equal(packageJson.version, '0.1.0')
+  assert.equal(packageJson.version, '0.1.1')
   assert.equal(packageJson.engines.dsh, '>=0.3.0-rc.0 <0.4.0-0')
 
   const main = session('main', { retainedBy: { mainView: 1 } })
@@ -1640,13 +1904,17 @@ test('a resolved shortcut does not retarget if the candidate changes before exec
     readingReady: true,
     configValues: { showSwitchCue: false },
   })
-  createTestPlugin().plugin.apply(setup.ctx, setup.config)
+  const clock = createMotionClock()
+  createTestPlugin(clock).plugin.apply(setup.ctx, setup.config)
   const command = setup.shortcutCommands.get(MANUAL_SHORTCUT_ID)
   const resolved = command.resolve(pageShortcutContext)
   setup.statusStore.setSnapshot(new Map([['main', status(false)], ['target', status(false)], ['another', status(false, true)]]))
   assert.equal(resolved.run(), false)
   assert.deepEqual(setup.navigations, [])
   command.resolve(pageShortcutContext).run()
+  clock.advance(SLOW_PREVIEW_MS - 1)
+  assert.deepEqual(setup.navigations, [])
+  clock.advance(1)
   assert.deepEqual(setup.navigations, ['another'])
   dispose(setup)
 })
@@ -1718,6 +1986,29 @@ test('Desktop recording supports two overlapping keys, cancels on reset, and acc
   input.reset()
   input.up(keyEvent('KeyJ'))
   assert.equal(bindings.length, 1)
+})
+
+test('shortcut recording captures modifiers pressed after the ordinary key', () => {
+  const bindings = []
+  const input = createShortcutCapture({ capture: binding => bindings.push(binding), reject: assert.fail })
+
+  input.down(keyEvent('KeyJ'))
+  input.down(keyEvent('ControlLeft', { ctrlKey: true }))
+  input.up(keyEvent('KeyJ', { ctrlKey: true }))
+
+  assert.deepEqual(bindings, [{ code: 'KeyJ', modifiers: ['control'] }])
+})
+
+test('shortcut recording retains a modifier released before the ordinary key', () => {
+  const bindings = []
+  const input = createShortcutCapture({ capture: binding => bindings.push(binding), reject: assert.fail })
+
+  input.down(keyEvent('KeyJ'))
+  input.down(keyEvent('ControlLeft', { ctrlKey: true }))
+  input.up(keyEvent('ControlLeft'))
+  input.up(keyEvent('KeyJ'))
+
+  assert.deepEqual(bindings, [{ code: 'KeyJ', modifiers: ['control'] }])
 })
 
 function shortcutRowFixture({ target, edit } = {}) {

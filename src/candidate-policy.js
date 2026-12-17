@@ -24,6 +24,7 @@ export function selectCandidate(listState, statusSnapshot, readingReady, options
   for (const id of listState.ids) {
     const row = byId[id]
     if (typeof id !== 'string' || row?.id !== id || id === sessionId) continue
+    if (options.archivedSessionIds?.has(id)) continue
     if (row.blank !== false || row.origin === 'subagent' || row.origin === 'side') continue
     if (!Number.isFinite(row.updatedAt)) continue
 

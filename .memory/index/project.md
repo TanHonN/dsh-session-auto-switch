@@ -1,41 +1,41 @@
-# Project Index
+# 项目索引
 
-## Purpose
+## 项目用途
 
-`dsh-session-auto-switch` is a DSH Web Client plugin that prioritizes sessions waiting for an answer or approval over unread completions. It can switch automatically while the main-view session is running without a pending interaction, or manually from the composer or a customizable shortcut.
+`dsh-session-auto-switch` 是 DSH Web Client 插件：优先切换到等待回答或审批的会话，其次切换到有未读完成内容的会话。当前主视图会话正在运行且没有待处理交互时，可以自动切换；用户也可从输入框或可配置快捷键手动切换。
 
-## Key files
+## 关键文件
 
-- `docs/requirements.md`: behavior, assumptions, exclusions, and acceptance criteria.
-- `docs/design.md`: confirmed architecture, module boundaries, interaction diagrams, and test design.
-- [README.md](../../README.md): default Simplified Chinese guide to plugin behavior and local installation; [README.en.md](../../README.en.md) is the English version.
-- `package.json`: DSH plugin metadata and supported runtime version.
-- `package-lock.json`: pinned npm dependency tree for reproducible CI installs.
-- `.github/workflows/ci.yml`: pull request and `main` push entry point for CI.
-- `.github/workflows/verify.yml`: reusable Node.js matrix, dependency/security scan, and package-content verification.
-- `.github/workflows/release.yml`: version-tag workflow that creates a GitHub Release with the verified archive.
-- `cordis.patch.yml`: local bundle composition.
-- `src/candidate-policy.js`: pure eligibility, filtering, and ordering rules.
-- `src/coordinator.js`: subscribes to DSH observables and performs navigation.
-- `src/plugin.js`: Client service injection and plugin composition.
-- `src/ui.js`: icon-only composer button and configuration section on the Plugin Manager's bundle details page.
-- `src/shortcuts.js` and `src/shortcut-settings.js`: DSH shortcut command registration, default and conflict handling, and the inline settings recorder.
-- `src/switch-cue.js`: single visual timeline shared by automatic and manual navigation, with theme-aware slot components.
-- `src/resource-cleanup.js`, `src/snapshot-store.js`: shared helpers for effect disposal/rollback and Client snapshot publication.
-- `src/locales.js`: English and Chinese UI dictionaries.
-- `scripts/build-client.mjs`: builds those source modules into `dist/client.js`.
-- `dist/client.js`: generated DSH Client bundle entry; rebuild with `npm run build` or `npm test`.
-- `dist/dsh-session-auto-switch-0.1.0.tgz`: installable release archive.
-- `index.js`: Host volatile Config defaults for button visibility, automatic switching, switch cues, switch speed, and target order.
-- `assets/locale/en.json`, `assets/locale/zh.json`: plugin metadata translations, exported under `./locale/*.json`.
-- `assets/icon.svg`: Plugin Manager icon, exported under `./icon`.
-- [screenshots.json](../../screenshots.json): dshmarket gallery paths for the animated prototypes in `assets/screenshots/`, excluded from the install package.
-- `tests/client.test.js`: behavior tests using Node's built-in test runner.
-- `.memory/domain/dsh-session-navigation.md`: verified runtime API contracts.
-- `.memory/collaboration/rule-packaging.md`: user-confirmed package output and overwrite convention.
-- `.memory/collaboration/rule-browser-debugging.md`: isolated Web verification workflow, only on explicit request.
-- `.memory/collaboration/plan-dsh-marketplace.md`: pending submission to the third-party catalog used by dshmarket.
+- `docs/requirements.md`：行为、假设、排除范围和验收标准。
+- `docs/design.md`：已确认架构、模块边界、交互图和测试设计。
+- [README.md](../../README.md)：默认简体中文的插件行为与本地安装指南；[README.en.md](../../README.en.md) 为英文版。
+- `package.json`：DSH 插件元数据与支持的运行时版本。
+- `package-lock.json`：固定 npm 依赖树，供 CI 可重复安装。
+- `.github/workflows/ci.yml`：拉取请求和推送到 `main` 时的 CI 入口。
+- `.github/workflows/verify.yml`：可复用的 Node.js 矩阵、依赖与安全扫描、包内容校验。
+- `.github/workflows/release.yml`：版本标签工作流，使用已验证归档创建 GitHub Release。
+- `cordis.patch.yml`：本地 bundle 组合方式。
+- `src/candidate-policy.js`：纯函数形式的候选资格、过滤和排序规则。
+- `src/coordinator.js`：订阅 DSH observable 并执行导航。
+- `src/plugin.js`：Client 服务注入与插件组装。
+- `src/ui.js`：输入框图标按钮及插件管理器 bundle 详情页设置。
+- `src/shortcuts.js`、`src/shortcut-settings.js`：DSH 快捷键命令注册、默认键与冲突处理、行内设置和录制。
+- `src/switch-cue.js`：自动和手动导航共用的提示时序及主题化插槽组件。
+- `src/resource-cleanup.js`、`src/snapshot-store.js`：effect 资源释放/回滚与 Client 快照发布辅助模块。
+- `src/locales.js`：英文和中文界面文案。
+- `scripts/build-client.mjs`：将源模块构建到 `dist/client.js`。
+- `dist/client.js`：生成的 DSH Client bundle 入口；用 `npm run build` 或 `npm test` 重建。
+- `dist/dsh-session-auto-switch-0.1.1.tgz`：可安装的发布归档。
+- `index.js`：Host volatile Config 默认值，包括按钮显示、自动切换、切换提示、速度和目标顺序。
+- `assets/locale/en.json`、`assets/locale/zh.json`：插件管理器元数据翻译，并从 `./locale/*.json` 导出。
+- `assets/icon.svg`：插件管理器图标，从 `./icon` 导出。
+- `screenshots.json`：dshmarket 展示素材索引；指向 `assets/screenshots/` 中不打入安装包的动画示例。
+- `assets/screenshots/`：自动导航到待回答问题、手动导航到未读完成会话的动画示例。
+- `tests/client.test.js`：使用 Node.js 内置测试运行器验证插件行为。
+- `.memory/domain/dsh-session-navigation.md`：已核实的运行时 API 契约。
 
-## State
+本机协作约定和待办计划保存在由 Git 忽略的 `.memory/collaboration/` 中，不在此列出。临时调查材料保存在 `.tmp/`。
 
-The Git `main` branch tracks the GitHub repository. Static resources belong in `assets/`, and generated Client and release bundles belong in `dist/`. The public package and Loader entry ID are both `dsh-session-auto-switch`. Bundle settings use `configForms`.
+## 当前状态
+
+Git `main` 分支跟踪 GitHub 仓库。静态资源放在 `assets/`，生成的 Client bundle 与发布归档放在 `dist/`。公开 npm 包名与 Loader entry ID 均为 `dsh-session-auto-switch`。bundle 设置通过 `configForms` 管理。

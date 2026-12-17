@@ -25,13 +25,23 @@ const SHORTCUT_STYLES = `
 const MODIFIER_KEY = /^(Control|Alt|Shift|Meta)(Left|Right)$/u
 const modifiersOf = event => [event.ctrlKey && 'control', event.altKey && 'alt',
   event.shiftKey && 'shift', event.metaKey && 'meta'].filter(Boolean)
+const MODIFIER_NAMES = { Control: 'control', Alt: 'alt', Shift: 'shift', Meta: 'meta' }
+const MODIFIER_ORDER = ['control', 'alt', 'shift', 'meta']
+const modifierOf = code => MODIFIER_NAMES[code.match(MODIFIER_KEY)?.[1]]
+
+function activeModifiers(held, event) {
+  const active = new Set([...held].map(modifierOf))
+  for (const modifier of modifiersOf(event ?? {})) active.add(modifier)
+  return MODIFIER_ORDER.filter(modifier => active.has(modifier))
+}
 
 /** Convert focused recorder events into a released physical combination. */
 export function createShortcutCapture({ supportsPair, allowCommandDeadKey, capture, reject }) {
   const held = new Set()
+  const heldModifiers = new Set()
   let pending = null
   let deadKey = false
-  const reset = () => { held.clear(); pending = null; deadKey = false }
+  const reset = () => { held.clear(); heldModifiers.clear(); pending = null; deadKey = false }
   return {
     reset,
     down(event) {
@@ -41,11 +51,17 @@ export function createShortcutCapture({ supportsPair, allowCommandDeadKey, captu
       if (composing) { reset(); return false }
       if (event.key === 'Dead' && !commandDeadKey) { reset(); deadKey = true; return false }
       if (deadKey && !MODIFIER_KEY.test(event.code)) { deadKey = false; return false }
+      if (modifierOf(event.code) !== undefined) {
+        heldModifiers.add(event.code)
+        // Modifiers may be pressed after a regular key; keep that overlap if released first.
+        if (pending !== null) pending.modifiers = activeModifiers(heldModifiers, event)
+        return true
+      }
       if (event.code === 'Tab' && !event.ctrlKey && !event.altKey && !event.metaKey) return false
-      if (event.repeat || MODIFIER_KEY.test(event.code)) return true
-      if (held.size === 0) pending = { code: event.code, modifiers: modifiersOf(event) }
+      if (event.repeat) return true
+      if (held.size === 0) pending = { code: event.code, modifiers: activeModifiers(heldModifiers, event) }
       else if (supportsPair && held.size === 1 && pending !== null && !held.has(event.code)) {
-        pending = { ...pending, secondCode: event.code, modifiers: modifiersOf(event) }
+        pending = { ...pending, secondCode: event.code, modifiers: activeModifiers(heldModifiers, event) }
       } else {
         pending = null
         reject(supportsPair ? 'shortcutTooManyKeys' : 'shortcutOneKey')
@@ -54,12 +70,23 @@ export function createShortcutCapture({ supportsPair, allowCommandDeadKey, captu
       return true
     },
     up(event) {
-      if (!(held.delete(event.code) || (pending && /^Meta(Left|Right)$/u.test(event.code)
-        && pending.modifiers.includes('meta')))) return false
+      const modifier = modifierOf(event.code)
+      if (modifier !== undefined) {
+        const wasHeld = heldModifiers.delete(event.code)
+        const metaReleased = modifier === 'meta' && pending?.modifiers.includes('meta')
+          && ![...heldModifiers].some(code => modifierOf(code) === 'meta')
+        if (!wasHeld && !metaReleased) return false
+        if (metaReleased) {
+          const binding = pending
+          pending = null
+          held.clear()
+          if (binding !== null) capture(binding)
+        }
+        return true
+      }
+      if (!held.delete(event.code)) return false
       const binding = pending
       pending = null
-      // macOS can deliver only the Command release for a key held with it.
-      if (/^Meta(Left|Right)$/u.test(event.code)) held.clear()
       if (binding !== null) capture(binding)
       return true
     },
