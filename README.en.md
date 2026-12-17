@@ -31,7 +31,7 @@ GitHub Actions runs tests on Node.js 22 and 26 for pull requests to `main` and p
 
 ## Installation
 
-The bundle requires DSH `^0.3.0-rc.2`. From **Plugins** > **Add plugin**, enter the npm package name `dsh-session-auto-switch` or select the `.tgz` from [GitHub Releases](https://github.com/TanHonN/dsh-session-auto-switch/releases). For local development, use the archive in `dist/` or point DSH at this directory after building. Open **Configure** on the bundle page to set the switch speed and other options. The default speed is **Slow**. Use Plugin Manager to disable or remove the bundle.
+The bundle requires DSH `>=0.3.0-rc.0 <0.4.0-0`, covering the 0.3 prerelease line from `0.3.0-rc.0` and stable 0.3 releases; it has been tested on DSH `0.3.0-rc.2`. From **Plugins** > **Add plugin**, enter the npm package name `dsh-session-auto-switch` or select the `.tgz` from [GitHub Releases](https://github.com/TanHonN/dsh-session-auto-switch/releases). For local development, use the archive in `dist/` or point DSH at this directory after building. Open **Configure** on the bundle page to set the switch speed and other options. The default speed is **Slow**. Use Plugin Manager to disable or remove the bundle.
 
 If a save fails, for example because another page saved first, your edits are kept. Review the settings and select **Save** again when ready; the plugin does not retry automatically.
 

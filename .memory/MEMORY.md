@@ -4,6 +4,6 @@ Start with [the project index](index/project.md) for file locations and task sta
 
 The [browser debugging collaboration rule](collaboration/rule-browser-debugging.md) records when to run Web end-to-end checks and how to run them independently.
 
-The [future publishing plan](collaboration/plan-plugin-publishing.md) records the user's request to publish the package to npm and the DSH plugin marketplace after the GitHub pipeline is complete.
+The [DSH marketplace submission plan](collaboration/plan-dsh-marketplace.md) tracks the separate follow-up to publish the plugin in the DSH marketplace.
 
 Local collaboration notes belong under `.memory/collaboration/`; that directory is intentionally ignored by Git. Disposable probes and generated investigation artifacts belong in `.tmp/`.

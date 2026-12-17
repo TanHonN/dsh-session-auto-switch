@@ -9,7 +9,7 @@
   "keywords": ["dsh", "deepseek-harness", "session", "auto-switch", "unread-sessions"],
   "type": "module",
   "engines": {
-    "dsh": "^0.3.0-rc.2"
+    "dsh": ">=0.3.0-rc.0 <0.4.0-0"
   },
   "exports": {
     ".": "./index.js",

@@ -1547,7 +1547,7 @@ test('built Client entry registers the configured plugin and service dependencie
   ])
   assert.equal(typeof loadedPlugin.apply, 'function')
   assert.equal(packageJson.version, '0.1.0')
-  assert.equal(packageJson.engines.dsh, '^0.3.0-rc.2')
+  assert.equal(packageJson.engines.dsh, '>=0.3.0-rc.0 <0.4.0-0')
 
   const main = session('main', { retainedBy: { mainView: 1 } })
   const candidate = session('candidate', { updatedAt: 10 })

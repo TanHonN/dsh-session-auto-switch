@@ -2,7 +2,7 @@
 
 ## 设计状态
 
-本文记录会话自动/手动切换的架构，依据 [requirements.md](requirements.md) 中已确认的需求和 DSH `0.3.0-rc.2` Client API。公开包名和 Loader entry ID 均为 `dsh-session-auto-switch`。
+本文记录会话自动/手动切换的架构，依据 [requirements.md](requirements.md) 中已确认的需求和 DSH `0.3.0-rc.2` Client API；该版本是本插件已实测的兼容基线。manifest 声明的范围为 `>=0.3.0-rc.0 <0.4.0-0`。公开包名和 Loader entry ID 均为 `dsh-session-auto-switch`。
 
 ## 目标与边界
 

@@ -29,11 +29,12 @@
 - `index.js`: Host volatile Config defaults for button visibility, automatic switching, switch cues, switch speed, and target order.
 - `assets/locale/en.json`, `assets/locale/zh.json`: plugin metadata translations, exported under `./locale/*.json`.
 - `assets/icon.svg`: Plugin Manager icon, exported under `./icon`.
+- [screenshots.json](../../screenshots.json): dshmarket gallery paths for the animated prototypes in `assets/screenshots/`, excluded from the install package.
 - `tests/client.test.js`: behavior tests using Node's built-in test runner.
 - `.memory/domain/dsh-session-navigation.md`: verified runtime API contracts.
 - `.memory/collaboration/rule-packaging.md`: user-confirmed package output and overwrite convention.
 - `.memory/collaboration/rule-browser-debugging.md`: isolated Web verification workflow, only on explicit request.
-- `.memory/collaboration/plan-plugin-publishing.md`: pending npm and DSH marketplace publication plan.
+- `.memory/collaboration/plan-dsh-marketplace.md`: pending submission to the third-party catalog used by dshmarket.
 
 ## State
 

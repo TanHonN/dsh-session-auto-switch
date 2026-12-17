@@ -47,7 +47,7 @@
 
 ## 状态与导航接口
 
-实现面向 DSH `0.3.0-rc.2` Web Client，manifest 的兼容范围为 `^0.3.0-rc.2`。通过 `sessions.list` 中 `retainedBy.mainView > 0` 的行获取当前主视图会话；通过 `uiSession.sessionStatus` 获取运行、待交互和未读状态；通过 `uiWorkspace.openSession(sessionId)` 完成切换。未读状态包含手动未读和未确认的完成状态。Host Config Schema 声明 `showButton`、`autoJump`、`showSwitchCue`、`switchSpeed`、`targetOrder` 五个 volatile 字段；`switchSpeed` 取 `fast`/`slow`，默认 `slow`。Client 在 bundle 详情页通过 `configForms.get('dsh-session-auto-switch')` 读取 Host-owned 表单，并以 `form.mutate(ops, revision)` 显式保存变更。快捷键使用 Client `shortcuts` 服务注册和保存，不进入 Host Config schema。
+实现面向 DSH `0.3.0-rc.2` Web Client，且已在该版本实测；manifest 的兼容范围为 `>=0.3.0-rc.0 <0.4.0-0`，覆盖 `0.3.0-rc.0` 起的 0.3 系列预发行版和稳定版。`0.4.0` 及后续版本须完成相应 Client 服务和插槽验证后再纳入。通过 `sessions.list` 中 `retainedBy.mainView > 0` 的行获取当前主视图会话；通过 `uiSession.sessionStatus` 获取运行、待交互和未读状态；通过 `uiWorkspace.openSession(sessionId)` 完成切换。未读状态包含手动未读和未确认的完成状态。Host Config Schema 声明 `showButton`、`autoJump`、`showSwitchCue`、`switchSpeed`、`targetOrder` 五个 volatile 字段；`switchSpeed` 取 `fast`/`slow`，默认 `slow`。Client 在 bundle 详情页通过 `configForms.get('dsh-session-auto-switch')` 读取 Host-owned 表单，并以 `form.mutate(ops, revision)` 显式保存变更。快捷键使用 Client `shortcuts` 服务注册和保存，不进入 Host Config schema。
 
 ## 验收标准
 
