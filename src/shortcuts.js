@@ -1,4 +1,5 @@
 export const MANUAL_SHORTCUT_ID = 'sessionAutoSwitch.manual'
+export const PAUSE_SHORTCUT_ID = 'sessionAutoSwitch.togglePause'
 
 const DESKTOP_BINDING = { code: 'KeyJ', modifiers: ['control'] }
 const WEB_BINDING = { code: 'KeyJ', modifiers: ['primary', 'alt', 'shift'] }
@@ -40,9 +41,27 @@ export function registerManualShortcut(shortcuts, t, resolveManualSwitch) {
   }
 }
 
-export function shortcutBindingProblem(result, catalog, fixedCatalog, t) {
+/** The pause command deliberately has no default binding; users may assign it in settings. */
+export function registerPauseShortcut(shortcuts, t, resolvePauseToggle) {
+  const regions = ['page', 'editable']
+  return shortcuts.register({
+    id: PAUSE_SHORTCUT_ID,
+    label: () => t('pauseShortcutTitle'),
+    aliases: ['pause automatic switching', 'resume automatic switching'],
+    defaults: {},
+    regions,
+    modals: [],
+    resolve(context) {
+      if (context.modal !== null || !regions.includes(context.region)) return { status: 'pass' }
+      const run = resolvePauseToggle()
+      return run === null ? { status: 'pass' } : { status: 'handled', run }
+    },
+  })
+}
+
+export function shortcutBindingProblem(result, catalog, fixedCatalog, t, commandId = MANUAL_SHORTCUT_ID) {
   if (result.issue) return t(`shortcutIssue.${result.issue}`)
-  const conflicts = (result.conflicts ?? []).filter(id => id !== MANUAL_SHORTCUT_ID)
+  const conflicts = (result.conflicts ?? []).filter(id => id !== commandId)
   if (conflicts.length === 0) return null
   const names = conflicts.map(id => catalog.find(row => row.id === id)?.label
     ?? fixedCatalog.find(row => row.id === id)?.label ?? id)

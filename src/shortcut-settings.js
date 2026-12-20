@@ -145,11 +145,12 @@ export function createShortcutSettings(React) {
       : nativeState === 'failed' ? 'shortcutNotRecording' : 'shortcutPress'))
   }
 
-  return function ShortcutSettings({ service, useShortcutCatalog, useShortcutConfig, useFixedShortcuts, t }) {
+  return function ShortcutSettings({ service, useShortcutCatalog, useShortcutConfig, useFixedShortcuts,
+    shortcutId = MANUAL_SHORTCUT_ID, titleKey = 'shortcutTitle', hintKey = 'shortcutHint', t }) {
     const config = useShortcutConfig(value => value)
     const catalog = useShortcutCatalog(value => value)
     const fixed = useFixedShortcuts(value => value)
-    const target = catalog.find(row => row.id === MANUAL_SHORTCUT_ID)
+    const target = catalog.find(row => row.id === shortcutId)
     const [record, setRecord] = React.useState(null)
     const [busy, setBusy] = React.useState(false)
     const [feedback, setFeedback] = React.useState(null)
@@ -173,7 +174,7 @@ export function createShortcutSettings(React) {
         setRecord(null)
       }
     }, [ready, record])
-    const bindingProblem = target && shortcutBindingProblem(target, catalog, fixed, t)
+    const bindingProblem = target && shortcutBindingProblem(target, catalog, fixed, t, shortcutId)
     const keys = config.status === 'loading' || bindingProblem ? [] : target?.keys ?? []
     const endRecord = (session, returnFocus) => {
       if (session === null || activeRecord.current !== session) return
@@ -192,12 +193,12 @@ export function createShortcutSettings(React) {
       setBusy(true)
       setFeedback(null)
       try {
-        const result = await service.edit({ id: MANUAL_SHORTCUT_ID, ...operation }, revision)
+        const result = await service.edit({ id: shortcutId, ...operation }, revision)
         if (result.status === 'saved') {
           if (fromRecording) endRecord(record, true)
           setFeedback({ text: t('shortcutSaved'), error: false })
         } else if (result.status === 'conflict') {
-          setFeedback({ text: shortcutBindingProblem(result, catalog, fixed, t) ?? t('shortcutConflict'), error: true })
+          setFeedback({ text: shortcutBindingProblem(result, catalog, fixed, t, shortcutId) ?? t('shortcutConflict'), error: true })
         } else if (result.status === 'stale' || result.status === 'not-ready' || result.status === 'unreadable') {
           if (fromRecording) endRecord(record, true)
           report(result.status === 'stale' ? 'shortcutStale' : 'shortcutUnavailable')
@@ -218,7 +219,7 @@ export function createShortcutSettings(React) {
       }
       let described
       try { described = service.describeBinding(binding) } catch { report('shortcutIssue.unsupported-key'); return }
-      const problem = shortcutBindingProblem(described, catalog, fixed, t)
+      const problem = shortcutBindingProblem(described, catalog, fixed, t, shortcutId)
       if (problem !== null) { setFeedback({ text: problem, error: true }); return }
       return save({ type: 'set', binding }, record.revision, true)
     }
@@ -235,7 +236,7 @@ export function createShortcutSettings(React) {
     return h('div', { className: 'dsas-shortcut' },
       h('style', null, SHORTCUT_STYLES),
       h('div', {
-        className: 'dsas-shortcut-row', role: 'group', 'aria-label': t('shortcutTitle'),
+        className: 'dsas-shortcut-row', role: 'group', 'aria-label': t(titleKey),
         'aria-busy': busy,
         'data-recording': inRecorder || undefined,
         onKeyDownCapture: event => {
@@ -256,7 +257,7 @@ export function createShortcutSettings(React) {
           if (!event.relatedTarget?.nodeType || !event.currentTarget.contains(event.relatedTarget)) cancel(false)
         } : undefined,
       },
-      h('span', { className: 'dsas-setting-title' }, t('shortcutTitle')),
+      h('span', { className: 'dsas-setting-title' }, t(titleKey)),
       h('div', { className: 'dsas-shortcut-keys' }, inRecorder
         ? h(ShortcutRecorder, { service, onCapture: capture, onError: report, busy, error: feedback?.error,
           descriptionId, t })
@@ -286,7 +287,7 @@ export function createShortcutSettings(React) {
                 onClick: () => menuAction({ type: 'set', binding: null }) }, t('shortcutClear')),
               h('button', { type: 'button', className: 'dsas-shortcut-control', disabled: busy || !target.modified,
                 onClick: () => menuAction({ type: 'reset' }) }, t('shortcutReset')))) : null))),
-      h('p', null, t('shortcutHint')),
+      h('p', null, t(hintKey)),
       h('p', { id: descriptionId, role: 'status', className: feedback?.error || (!feedback && bindingProblem) ? 'dsas-settings-error' : undefined },
         message ?? (inRecorder ? t('shortcutRecordHint') : null)))
   }

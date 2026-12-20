@@ -18,10 +18,10 @@
 - `uiSession.sessionStatus`：提供每个 Session 的 `running`、`pendingInteraction`、`completionUnread` 状态及 `readingReady`。插件复用统一状态表，不订阅其私有 Host reading stream。
 - `workspaces.list`：提供独立于会话目录和状态表的归档快照。仅在 `phase === 'ready'` 且 `state === 'idle'` 时使用 `archivedSessionIds`；重连时不能使用保留的旧列表来判定目标。
 - `uiWorkspace.openSession(target)`：同步执行主视图导航并回到 Conversation；插件只在策略选择后调用它。
-- `shortcuts`：注册窗口级命令 `sessionAutoSwitch.manual`，提供有效绑定与固定键目录、修订校验写入和桌面录制桥接。快捷键配置由 DSH 存储，不同步到 Host 插件 Config。
-- Host `Config`：持久配置 `showButton`、`autoJump`、`showSwitchCue`、`switchSpeed`、`targetOrder`，五项都是 `.volatile()`，使 Client 能订阅保存后的值变化；`switchSpeed` 取 `fast`/`slow`，默认 `slow`。
+- `shortcuts`：注册窗口级命令 `sessionAutoSwitch.manual` 和 `sessionAutoSwitch.togglePause`，提供有效绑定与固定键目录、修订校验写入和桌面录制桥接。快捷键配置由 DSH 存储，不同步到 Host 插件 Config。
+- Host `Config`：持久配置 `showButton`、`autoJump`、`pauseControlEnabled`、`showSwitchCue`、`switchSpeed`、`targetOrder`，均为 `.volatile()`。暂停控件默认启用；`switchSpeed` 取 `fast`/`slow`，默认 `slow`。
 - `plugins.bundle.config`：按 bundle package name 注册；owner 只提供 `view`，不提供单一配置表单。组件通过 DSH `configForms.get('dsh-session-auto-switch')` 取得由本插件 Host Config schema 驱动的共享 `ConfigForm`，用 slot hook 订阅其快照，并通过 `mutate(ops, revision)` 显式保存。
-- `conversation.input.right`：Session scope 的 composer 紧凑工具栏插槽，用于承载图标式手动切换按钮，不创建目标标签。
+- `conversation.input.right`：Session scope 的 composer 紧凑工具栏插槽，承载手动切换与暂停按钮组，不创建目标标签。
 - `conversation.input.overlay` 和 `sidebar.session.row.trailing`：两个公开插槽均只挂载不占布局空间的状态标记。输入区用 `:has()` 在普通输入卡片 `[data-composer-card]` 上绘制完整轮廓；被提问或审批接管时不将光效转移到业务卡片。侧栏没有整行装饰插槽，使用 `:has()` 匹配带该标记的 `[role="treeitem"][data-row-key^="session:"]`，利用行自身的圆角绘制阴影。侧栏行结构已对照 DSH `0.3.0-rc.3` 源码核对，但两个宿主选择器都不是公开扩展契约；宿主改变结构时，相应位置可能不再显示提示，不影响导航。不读取布局尺寸、不修改宿主 DOM、不展开或滚动侧栏。
 
 插件 Client 的服务依赖显式包含 `sessions`、`workspaces`、`uiSession`、`uiSession.sessionStatus`、`uiWorkspace`、`slots`、`locale`、`configForms` 和 `shortcuts`。包的 `dsh.client.inject` 纳入对应 DSH Client 包。这两个注入层分别表达 Cordis 服务依赖与 bundle 插件依赖。
@@ -54,9 +54,10 @@ DSH 没有把多服务快照与导航合并为原子操作的 API。协调器合
 
 ### 插槽组件与配置页
 
-- 手动按钮通过 `conversation.input.right` 注册；配置 `showButton` 由 Client `useShowButton` hook 订阅，`manualTarget` 提供当前主视图候选。按钮外框为 26 × 28 CSS 像素（含 1 像素圆角主题边框），内置 16 像素“箭头进入对话气泡”图标，不显示目标排序文字。无目标时保留外框和占位，图标变暗，按钮禁用并用可访问名称说明原因，`title` 仅作附加提示。
+- 输入框按钮组高 28 CSS 像素，两个按钮同时出现时总宽 56 CSS 像素：各自点击区域宽 26.5 像素，中间分隔线宽 1 像素，胶囊外边框各 1 像素；两个图标同为 16 CSS 像素。共享胶囊外框，仅一个按钮出现时不显示分隔线。`showButton` 控制手动按钮，`pauseControlEnabled` 控制暂停按钮。`manualTarget` 提供手动候选；无目标时仍占位但禁用，并用可访问名称说明原因。暂停键由协调器的状态快照驱动，以会话气泡内居中的闪电标识自动切换功能；暂停时用贯穿气泡的斜杠表达失效状态，并以选中样式、`aria-pressed` 和对应提示区分运行状态。
 - 设置页注册到 `plugins.bundle.config`，key 为 bundle package name，只在 `view === 'page'` 渲染。Client 插件从 `configForms.get('dsh-session-auto-switch')` 取得本 Host entry 的共享 form。表单在 Host 已接受的值上叠加本页更改，未编辑字段跟随 Host。速度选项为 `fast`/`slow` 单选；旧配置未携带速度时以慢档为接受值。首次保存提交有差异的字段与开始编辑时的 revision；失败保留草稿并提示，只有用户再次保存才以当前可见 revision 重试。不重复提交进行中的保存请求。加载中与不可用状态分别提示。
 - 快捷键行由 DSH 的 `catalog` 投影有效键帽，并结合 `fixedCatalog` 命名冲突来源。Desktop macOS/Windows 默认物理 `Ctrl+J`（macOS 用 Control，不是 Command）；Web macOS/Windows 继续分别用 `⌥⇧⌘J`、`Ctrl+Alt+Shift+J`；Linux 无默认。若注册时同一配置档已有命令声明同一默认键，则只略去本命令该档默认键；DSH 在注册时检查碰撞，没有对未来加载的默认值自动让位的机制。有效绑定因既有用户覆盖或固定操作产生冲突时，设置行显示「未设置」。
+- 两条快捷键行各绑定自己的命令 ID，互为冲突候选，只从冲突报告排除当前正在编辑的命令。暂停命令在任何平台都不预设组合键。关闭暂停控件时保留已配置键位，但命令不再执行。
 - 录制仅处理行内焦点的按键，按物理键和修饰键提交；Web 录制单个普通键，macOS/Windows Desktop 支持两个重叠按下的普通键。Desktop 进入和退出录制时调用 `shortcuts.recording`，协调原生按键处理。录制先用 `describeBinding` 检查规则和现有绑定，再按开始录制时的 `config.revision` 调用 `edit`；清除和恢复默认使用菜单触发时的修订。行外失焦释放录制，即使写入尚在进行；不自动重试或覆盖原绑定。
 - 英文与中文文案由 Client locale service 注册；光效使用 DSH 当前支持明暗配色的 `--dsw-alias-brand-primary`，缺少时回退到 `--dsw-alias-label-primary`。CSS 随 React slot 组件渲染，卸载 slot 时一并移除。
 - 输入区和侧栏通过各自插槽的 `sessionId` 订阅对应的提示快照。输入区动画化 2px 轮廓的不透明度，峰值 0.92；侧栏动画化行本身的内外阴影，以 1.5px 内侧描边和较淡的外侧柔光提示整行，不改变布局、选中态背景或拖放用的伪元素。行尾区域因悬停、键盘焦点或菜单打开而被 CSS 隐藏时，只要标记仍在行内，整行柔光不受影响。两处均不会生成可聚焦或可点击的控件。
@@ -73,7 +74,7 @@ DSH 没有把多服务快照与导航合并为原子操作的 API。协调器合
 - `src/switch-cue.js`：定义快慢档时序、视觉帧和两个装饰组件，并在淡出结束后清理视觉帧。
 - `src/resource-cleanup.js` 和 `src/snapshot-store.js`：分别负责清理与装配失败回滚、可订阅快照发布，不包含业务决策。
 - `src/locales.js`：提供按钮与设置页使用的英文、中文 UI 字典。
-- `index.js`：Host half 导出 `Config` schema，提供五个 volatile 配置字段的默认值；不承担导航或其它业务行为。
+- `index.js`：Host half 导出 `Config` schema，提供 volatile 配置字段的默认值；不承担导航或其它业务行为。
 - `dist/client.js`：通过 `window.__ModuleLoader__.load` 注册 Client 插件工厂；它是由本地构建脚本将策略、协调器、UI、locale 和插件模块合入的单一浏览器入口，不依赖浏览器对相对路径的额外 import 支持。
 - `scripts/build-client.mjs`：无第三方依赖的本地打包脚本；把源模块纳入入口并生成可直接交给 DSH Loader 的 `dist/client.js`，模块 ID 直接读取 package manifest。它不是运行时模块，也不改变 DSH profile。
 - `assets/locale/` 与 `assets/icon.svg`：插件管理器展示元数据和图标，不参与切换逻辑；manifest 保持 `./locale/*.json` 和 `./icon` 作为稳定导出。
@@ -95,6 +96,7 @@ DSH 没有把多服务快照与导航合并为原子操作的 API。协调器合
 | 配置控制 | 更改后保存；编辑期间有并发更新或 Host 拒绝；旧配置缺速度字段 | 仅提交变更字段；首次保存固定编辑起始 revision，失败保留草稿；光效默认开启、速度默认慢且关闭光效即时生效 |
 | 手动入口 | 当前会话空闲、有候选；或者主视图在点击前改变 | 点击当前 composer 按钮打开按设置排序的候选；不满足则不导航 |
 | 手动快捷键 | 按钮隐藏、自动关闭；有候选、无候选、弹窗或终端 | 复用手动入口和光效；后几种不可用条件不导航；卸载时注销命令 |
+| 临时暂停 | 自动等待中暂停、暂停期间目标变化、恢复、正在手动等待、停用控件或重新加载 | 取消自动计划而非手动计划；恢复按现状重新计时；暂停状态不持久化 |
 | 快捷键录制 | 录制、Esc、清除、恢复默认、已有冲突、并发修订、保存期间失焦 | 从目录展示键帽；保留冲突前绑定；带当前操作的已审阅修订写入；不抢焦点 |
 | 切换时序与柔光 | 自动或手动入口、快慢档、等待期间切档、光效开关、减少动态效果、目标或来源变化 | 按快慢档等待并复核目标，切档重新计时。光效变化只更新输入轮廓和侧栏提示，沿用原定跳转时间 |
 | 候选排除 | 空白、内部会话、回看或任务已继续的卡片，以及未建立活动通道的卡片 | 不作为待交互候选；回看或任务已继续时仅可按完成未读规则选择 |
@@ -120,7 +122,7 @@ package "DSH Web Client" {
   component "Workspace state\nctx.workspaces.list" as WorkspaceState
   component "Workspace navigation\nctx.uiWorkspace" as Workspace
   component "Volatile plugin config" as Config
-  component "Composer session switch button" as Button
+  component "Composer switch and pause controls" as Button
   component "Bundle configuration page" as Settings
 }
 
@@ -137,9 +139,10 @@ WorkspaceState --> Coordinator : archive snapshot
 Coordinator --> Policy : current + candidates + status + archived IDs
 Policy --> Coordinator : candidate id or none
 Coordinator --> Workspace : openSession(candidate id)
-Config --> Coordinator : autoJump / showSwitchCue / switchSpeed / targetOrder
-Config --> Button : showButton hook
-Coordinator --> Button : manual target + switch callback
+Config --> Coordinator : autoJump / pauseControlEnabled / showSwitchCue / switchSpeed / targetOrder
+Config --> Button : showButton / pauseControlEnabled
+Coordinator --> Button : manual target + paused state
+Button --> Coordinator : manual switch / toggle pause
 Config --> Settings : configForms snapshot
 Settings --> Config : configForms.mutate(ops, revision)
 Bundle ..> Coordinator : load immediately
@@ -158,7 +161,7 @@ Coordinator -> Client : subscribe(catalog, archives, status, readiness, config)
 loop initial evaluation and each observable notification
   Coordinator -> Client : observe projected question cards
   Coordinator -> Policy : evaluate(current, candidates, opened request keys)
-  alt enabled; current running and not waiting; eligible target
+  alt enabled and not paused; current running and not waiting; eligible target
     Policy --> Coordinator : highest-ranked target + optional request key
     opt motion allowed
       Coordinator -> Client : publish before cue
@@ -198,7 +201,8 @@ Coordinator -> Client : clear timers and unsubscribe all sources
 ## 状态归属与失败边界
 
 - DSH 持有 Session 列表、当前主视图、运行状态、未读记录、待交互状态和归档状态；插件只读取快照。
-- Host Config 持有切换行为配置。Client 订阅 volatile refs。`autoJump` 控制自动入口，`showButton` 控制手动按钮显示，`showSwitchCue` 控制柔光显示，`switchSpeed` 控制导航等待和柔光时序。DSH Client 快捷键服务单独持有本机键位配置。
+- Host Config 持有切换行为配置。Client 订阅 volatile refs。`autoJump` 控制自动入口，`showButton` 控制手动按钮显示，`pauseControlEnabled` 控制暂停按钮和命令是否可用，`showSwitchCue` 控制柔光显示，`switchSpeed` 控制导航等待和柔光时序。DSH Client 快捷键服务单独持有本机键位配置。
+- 协调器持有当前 Client 实例的 `automaticPaused` 快照，按钮和暂停快捷键共用切换入口，不写 Host。进入暂停时取消尚未执行的自动导航和预亮，不影响手动计划或已完成导航的淡出；恢复时重新评估当前快照。停用暂停控件或卸载时清除此状态，不清除用户键位、不改 `autoJump`。
 - 导航后的阅读确认由 DSH status 插件在其可见/聚焦/内容加载条件满足时自然完成。插件不会调用 `mark()`，所以切换本身不保证即时清除未读。
 - 自动路径遇到当前会话 `running` 未知、待交互、任一所需快照未就绪、主视图缺失时一律不导航；手动路径绕过当前会话运行和交互门控，但仍要求快照就绪和主视图身份有效。
 - `openSession` 对目标 Session 不存在等边界的最终处理由 DSH Workspace 服务承担；插件不自行恢复、创建或重试 Session。

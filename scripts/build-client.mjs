@@ -24,13 +24,14 @@ const modules = [
   ['src/shortcut-settings.js', ["import { MANUAL_SHORTCUT_ID, shortcutBindingProblem } from './shortcuts.js'\n"]],
   ['src/ui.js', [
     "import { createShortcutSettings } from './shortcut-settings.js'\n",
+    "import { MANUAL_SHORTCUT_ID, PAUSE_SHORTCUT_ID } from './shortcuts.js'\n",
     "import { getCueTiming } from './switch-cue.js'\n",
   ]],
   ['src/plugin.js', [
     "import { installCoordinator } from './coordinator.js'\n",
     "import { en, zh } from './locales.js'\n",
     "import { releaseResources, rollbackResources } from './resource-cleanup.js'\n",
-    "import { registerManualShortcut } from './shortcuts.js'\n",
+    "import { registerManualShortcut, registerPauseShortcut } from './shortcuts.js'\n",
     "import { createSwitchCueComponents } from './switch-cue.js'\n",
     "import { createUiComponents } from './ui.js'\n",
   ]],

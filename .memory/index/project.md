@@ -16,17 +16,17 @@
 - `.github/workflows/release.yml`：版本标签工作流，使用已验证归档创建 GitHub Release。
 - `cordis.patch.yml`：本地 bundle 组合方式。
 - `src/candidate-policy.js`：纯函数形式的候选资格、过滤和排序规则。
-- `src/coordinator.js`：订阅 DSH observable 并执行导航。
+- `src/coordinator.js`：订阅 DSH observable、管理当前窗口的暂停状态并执行导航。
 - `src/plugin.js`：Client 服务注入与插件组装。
-- `src/ui.js`：输入框图标按钮及插件管理器 bundle 详情页设置。
+- `src/ui.js`：输入框手动切换与暂停按钮组，以及插件管理器 bundle 详情页设置。
 - `src/shortcuts.js`、`src/shortcut-settings.js`：DSH 快捷键命令注册、默认键与冲突处理、行内设置和录制。
 - `src/switch-cue.js`：自动和手动导航共用的提示时序及主题化插槽组件。
 - `src/resource-cleanup.js`、`src/snapshot-store.js`：effect 资源释放/回滚与 Client 快照发布辅助模块。
 - `src/locales.js`：英文和中文界面文案。
 - `scripts/build-client.mjs`：将源模块构建到 `dist/client.js`。
 - `dist/client.js`：生成的 DSH Client bundle 入口；用 `npm run build` 或 `npm test` 重建。
-- `dist/dsh-session-auto-switch-0.1.1.tgz`：可安装的发布归档。
-- `index.js`：Host volatile Config 默认值，包括按钮显示、自动切换、切换提示、速度和目标顺序。
+- `dist/dsh-session-auto-switch-0.1.2.tgz`：可安装的发布归档。
+- `index.js`：Host volatile Config 默认值，包括按钮显示、自动切换、暂停控制、切换提示、速度和目标顺序。
 - `assets/locale/en.json`、`assets/locale/zh.json`：插件管理器元数据翻译，并从 `./locale/*.json` 导出。
 - `assets/icon.svg`：插件管理器图标，从 `./icon` 导出。
 - `screenshots.json`：dshmarket 展示素材索引；指向 `assets/screenshots/` 中不打入安装包的动画示例。

@@ -10,6 +10,7 @@ export function installCoordinator(ctx, config, motionPlatform = globalThis) {
   const sessionStatus = ctx.uiSession.sessionStatus
   const readingReady = sessionStatus.readingReady
   const manualTarget = createSnapshotStore(null)
+  const automaticPaused = createSnapshotStore(false)
   const cue = createCueTimeline(motionPlatform)
   const questions = watchQuestionCards(reconcile)
   const automaticallyOpenedRequests = new Set()
@@ -18,6 +19,7 @@ export function installCoordinator(ctx, config, motionPlatform = globalThis) {
     const value = config?.[field]?.get?.()
     return value === undefined ? fallback : value
   }
+  const pauseControlEnabled = () => read('pauseControlEnabled', true) !== false
   const canAnimate = () => read('showSwitchCue', true) !== false && motionPreference?.matches === false
   const now = () => motionPlatform.performance?.now() ?? Date.now()
   let motionPreference
@@ -125,7 +127,7 @@ export function installCoordinator(ctx, config, motionPlatform = globalThis) {
       cue.clear()
     }
     const mode = plan?.mode ?? 'automatic'
-    if (mode === 'automatic' && !autoJump) {
+    if (mode === 'automatic' && (!autoJump || automaticPaused.getSnapshot())) {
       if (plan !== null) cancelSwitch()
       return
     }
@@ -156,6 +158,7 @@ export function installCoordinator(ctx, config, motionPlatform = globalThis) {
       do {
         evaluateAgain = false
         const inputs = readInputs()
+        if (!pauseControlEnabled() && automaticPaused.getSnapshot()) automaticPaused.set(false)
         questions.sync(inputs.statuses)
         if (!active || evaluateAgain) continue
         const manual = choose(inputs, 'manual')
@@ -173,6 +176,7 @@ export function installCoordinator(ctx, config, motionPlatform = globalThis) {
   ctx.effect(() => {
     const cleanups = [
       () => manualTarget.set(null),
+      () => automaticPaused.set(false),
       cancelSwitch,
       () => automaticallyOpenedRequests.clear(),
       questions.clear,
@@ -191,7 +195,7 @@ export function installCoordinator(ctx, config, motionPlatform = globalThis) {
       cleanups.push(workspaceList.subscribe(reconcile))
       cleanups.push(sessionStatus.subscribe(reconcile))
       cleanups.push(readingReady.subscribe(reconcile))
-      for (const field of ['autoJump', 'switchSpeed', 'targetOrder']) {
+      for (const field of ['autoJump', 'pauseControlEnabled', 'switchSpeed', 'targetOrder']) {
         const ref = config?.[field]
         if (ref?.subscribe) cleanups.push(ref.subscribe(reconcile))
       }
@@ -218,11 +222,27 @@ export function installCoordinator(ctx, config, motionPlatform = globalThis) {
     }
   }
 
+  function toggleAutomaticPause() {
+    if (!active || !pauseControlEnabled()) return false
+    const paused = !automaticPaused.getSnapshot()
+    automaticPaused.set(paused)
+    reconcile()
+    return true
+  }
+
+  function resolvePauseToggle() {
+    if (!active || !pauseControlEnabled()) return null
+    return toggleAutomaticPause
+  }
+
   return {
     manualTarget,
+    automaticPaused,
     switchCue: cue.frames,
     resolveManualSwitch,
+    resolvePauseToggle,
     switchManually: sessionId => resolveManualSwitch(sessionId)?.() ?? false,
+    toggleAutomaticPause,
   }
 }
 

@@ -287,6 +287,7 @@ window.__ModuleLoader__.load({
       const sessionStatus = ctx.uiSession.sessionStatus
       const readingReady = sessionStatus.readingReady
       const manualTarget = createSnapshotStore(null)
+      const automaticPaused = createSnapshotStore(false)
       const cue = createCueTimeline(motionPlatform)
       const questions = watchQuestionCards(reconcile)
       const automaticallyOpenedRequests = new Set()
@@ -295,6 +296,7 @@ window.__ModuleLoader__.load({
         const value = config?.[field]?.get?.()
         return value === undefined ? fallback : value
       }
+      const pauseControlEnabled = () => read('pauseControlEnabled', true) !== false
       const canAnimate = () => read('showSwitchCue', true) !== false && motionPreference?.matches === false
       const now = () => motionPlatform.performance?.now() ?? Date.now()
       let motionPreference
@@ -402,7 +404,7 @@ window.__ModuleLoader__.load({
           cue.clear()
         }
         const mode = plan?.mode ?? 'automatic'
-        if (mode === 'automatic' && !autoJump) {
+        if (mode === 'automatic' && (!autoJump || automaticPaused.getSnapshot())) {
           if (plan !== null) cancelSwitch()
           return
         }
@@ -433,6 +435,7 @@ window.__ModuleLoader__.load({
           do {
             evaluateAgain = false
             const inputs = readInputs()
+            if (!pauseControlEnabled() && automaticPaused.getSnapshot()) automaticPaused.set(false)
             questions.sync(inputs.statuses)
             if (!active || evaluateAgain) continue
             const manual = choose(inputs, 'manual')
@@ -450,6 +453,7 @@ window.__ModuleLoader__.load({
       ctx.effect(() => {
         const cleanups = [
           () => manualTarget.set(null),
+          () => automaticPaused.set(false),
           cancelSwitch,
           () => automaticallyOpenedRequests.clear(),
           questions.clear,
@@ -468,7 +472,7 @@ window.__ModuleLoader__.load({
           cleanups.push(workspaceList.subscribe(reconcile))
           cleanups.push(sessionStatus.subscribe(reconcile))
           cleanups.push(readingReady.subscribe(reconcile))
-          for (const field of ['autoJump', 'switchSpeed', 'targetOrder']) {
+          for (const field of ['autoJump', 'pauseControlEnabled', 'switchSpeed', 'targetOrder']) {
             const ref = config?.[field]
             if (ref?.subscribe) cleanups.push(ref.subscribe(reconcile))
           }
@@ -495,11 +499,27 @@ window.__ModuleLoader__.load({
         }
       }
 
+      function toggleAutomaticPause() {
+        if (!active || !pauseControlEnabled()) return false
+        const paused = !automaticPaused.getSnapshot()
+        automaticPaused.set(paused)
+        reconcile()
+        return true
+      }
+
+      function resolvePauseToggle() {
+        if (!active || !pauseControlEnabled()) return null
+        return toggleAutomaticPause
+      }
+
       return {
         manualTarget,
+        automaticPaused,
         switchCue: cue.frames,
         resolveManualSwitch,
+        resolvePauseToggle,
         switchManually: sessionId => resolveManualSwitch(sessionId)?.() ?? false,
+        toggleAutomaticPause,
       }
     }
 
@@ -546,8 +566,11 @@ window.__ModuleLoader__.load({
 
     // src/locales.js
     const en = {
+      switchControls: 'Session switching controls',
       switchSession: 'Switch to a pending or unread session',
       noCandidate: 'No session waiting for you or with an unread completion',
+      pauseAutomatic: 'Pause automatic switching',
+      resumeAutomatic: 'Resume automatic switching',
       settingsHeading: 'Session switching',
       settingsDescription: 'Sessions waiting for your answer or approval take priority over unread completions.',
       showButton: 'Show manual switch button',
@@ -556,6 +579,8 @@ window.__ModuleLoader__.load({
       autoJumpHint: 'Open another eligible session while the current session is running and not waiting for you.',
       showSwitchCue: 'Switch cue',
       showSwitchCueHint: 'Show the composer and sidebar glow before and after switching. The selected switch speed always sets the wait.',
+      pauseControlEnabled: 'Enable pause control',
+      pauseControlEnabledHint: 'Show the pause button and enable its shortcut. Turning this control off or reloading the plugin clears the pause without changing the automatic switching setting.',
       switchSpeed: 'Switch speed',
       fast: 'Fast',
       fastHint: 'Wait 300 ms before switching. When enabled, the glow brightens during the wait and fades over 550 ms after switching.',
@@ -563,6 +588,8 @@ window.__ModuleLoader__.load({
       slowHint: 'Wait 700 ms before switching. When enabled, the glow brightens for 400 ms, holds for 300 ms, and fades over 900 ms after switching.',
       shortcutTitle: 'Manually switch sessions',
       shortcutHint: 'Works in this DSH window even when the manual switch button is hidden. Shortcut changes are saved separately on this device.',
+      pauseShortcutTitle: 'Pause or resume automatic switching',
+      pauseShortcutHint: 'Toggle the pause state in this DSH window. Unbound by default; only active while pause control is enabled. Shortcut changes save separately on this device.',
       shortcutUnset: 'Not set',
       shortcutChange: 'Change',
       shortcutRecord: 'Record',
@@ -601,8 +628,11 @@ window.__ModuleLoader__.load({
     }
 
     const zh = {
+      switchControls: '会话切换控制',
       switchSession: '切换到待处理或完成未读的会话',
       noCandidate: '当前没有等待你处理或完成未读的会话',
+      pauseAutomatic: '暂停自动切换',
+      resumeAutomatic: '恢复自动切换',
       settingsHeading: '会话切换',
       settingsDescription: '等待你回答或审批的会话优先于已完成且未读的会话。',
       showButton: '显示手动切换按钮',
@@ -611,6 +641,8 @@ window.__ModuleLoader__.load({
       autoJumpHint: '当前会话正在运行且不等待你处理时，自动打开其他符合条件的会话。',
       showSwitchCue: '切换光效',
       showSwitchCueHint: '切换前后显示输入框和侧栏柔光。跳转前的等待时间始终由切换速度决定。',
+      pauseControlEnabled: '启用自动切换暂停控制',
+      pauseControlEnabledHint: '显示暂停按钮并启用其快捷键。关闭此控制或重载插件会清除暂停状态，不改变「自动切换」设置。',
       switchSpeed: '切换速度',
       fast: '快',
       fastHint: '等待 300 毫秒后切换。开启光效时，等待期间渐亮，切换后用 550 毫秒淡出。',
@@ -618,6 +650,8 @@ window.__ModuleLoader__.load({
       slowHint: '等待 700 毫秒后切换。开启光效时，渐亮 400 毫秒、停留 300 毫秒，切换后用 900 毫秒淡出。',
       shortcutTitle: '手动切换会话',
       shortcutHint: '隐藏手动切换按钮后，仍可在当前 DSH 窗口使用快捷键。快捷键单独保存在本机。',
+      pauseShortcutTitle: '暂停或恢复自动切换',
+      pauseShortcutHint: '在当前 DSH 窗口切换暂停状态。默认未绑定；仅在启用暂停控制时生效。快捷键单独保存在本机。',
       shortcutUnset: '未设置',
       shortcutChange: '更改',
       shortcutRecord: '录制',
@@ -657,6 +691,7 @@ window.__ModuleLoader__.load({
 
     // src/shortcuts.js
     const MANUAL_SHORTCUT_ID = 'sessionAutoSwitch.manual'
+    const PAUSE_SHORTCUT_ID = 'sessionAutoSwitch.togglePause'
 
     const DESKTOP_BINDING = { code: 'KeyJ', modifiers: ['control'] }
     const WEB_BINDING = { code: 'KeyJ', modifiers: ['primary', 'alt', 'shift'] }
@@ -698,9 +733,27 @@ window.__ModuleLoader__.load({
       }
     }
 
-    function shortcutBindingProblem(result, catalog, fixedCatalog, t) {
+    /** The pause command deliberately has no default binding; users may assign it in settings. */
+    function registerPauseShortcut(shortcuts, t, resolvePauseToggle) {
+      const regions = ['page', 'editable']
+      return shortcuts.register({
+        id: PAUSE_SHORTCUT_ID,
+        label: () => t('pauseShortcutTitle'),
+        aliases: ['pause automatic switching', 'resume automatic switching'],
+        defaults: {},
+        regions,
+        modals: [],
+        resolve(context) {
+          if (context.modal !== null || !regions.includes(context.region)) return { status: 'pass' }
+          const run = resolvePauseToggle()
+          return run === null ? { status: 'pass' } : { status: 'handled', run }
+        },
+      })
+    }
+
+    function shortcutBindingProblem(result, catalog, fixedCatalog, t, commandId = MANUAL_SHORTCUT_ID) {
       if (result.issue) return t(`shortcutIssue.${result.issue}`)
-      const conflicts = (result.conflicts ?? []).filter(id => id !== MANUAL_SHORTCUT_ID)
+      const conflicts = (result.conflicts ?? []).filter(id => id !== commandId)
       if (conflicts.length === 0) return null
       const names = conflicts.map(id => catalog.find(row => row.id === id)?.label
         ?? fixedCatalog.find(row => row.id === id)?.label ?? id)
@@ -853,11 +906,12 @@ window.__ModuleLoader__.load({
           : nativeState === 'failed' ? 'shortcutNotRecording' : 'shortcutPress'))
       }
 
-      return function ShortcutSettings({ service, useShortcutCatalog, useShortcutConfig, useFixedShortcuts, t }) {
+      return function ShortcutSettings({ service, useShortcutCatalog, useShortcutConfig, useFixedShortcuts,
+        shortcutId = MANUAL_SHORTCUT_ID, titleKey = 'shortcutTitle', hintKey = 'shortcutHint', t }) {
         const config = useShortcutConfig(value => value)
         const catalog = useShortcutCatalog(value => value)
         const fixed = useFixedShortcuts(value => value)
-        const target = catalog.find(row => row.id === MANUAL_SHORTCUT_ID)
+        const target = catalog.find(row => row.id === shortcutId)
         const [record, setRecord] = React.useState(null)
         const [busy, setBusy] = React.useState(false)
         const [feedback, setFeedback] = React.useState(null)
@@ -881,7 +935,7 @@ window.__ModuleLoader__.load({
             setRecord(null)
           }
         }, [ready, record])
-        const bindingProblem = target && shortcutBindingProblem(target, catalog, fixed, t)
+        const bindingProblem = target && shortcutBindingProblem(target, catalog, fixed, t, shortcutId)
         const keys = config.status === 'loading' || bindingProblem ? [] : target?.keys ?? []
         const endRecord = (session, returnFocus) => {
           if (session === null || activeRecord.current !== session) return
@@ -900,12 +954,12 @@ window.__ModuleLoader__.load({
           setBusy(true)
           setFeedback(null)
           try {
-            const result = await service.edit({ id: MANUAL_SHORTCUT_ID, ...operation }, revision)
+            const result = await service.edit({ id: shortcutId, ...operation }, revision)
             if (result.status === 'saved') {
               if (fromRecording) endRecord(record, true)
               setFeedback({ text: t('shortcutSaved'), error: false })
             } else if (result.status === 'conflict') {
-              setFeedback({ text: shortcutBindingProblem(result, catalog, fixed, t) ?? t('shortcutConflict'), error: true })
+              setFeedback({ text: shortcutBindingProblem(result, catalog, fixed, t, shortcutId) ?? t('shortcutConflict'), error: true })
             } else if (result.status === 'stale' || result.status === 'not-ready' || result.status === 'unreadable') {
               if (fromRecording) endRecord(record, true)
               report(result.status === 'stale' ? 'shortcutStale' : 'shortcutUnavailable')
@@ -926,7 +980,7 @@ window.__ModuleLoader__.load({
           }
           let described
           try { described = service.describeBinding(binding) } catch { report('shortcutIssue.unsupported-key'); return }
-          const problem = shortcutBindingProblem(described, catalog, fixed, t)
+          const problem = shortcutBindingProblem(described, catalog, fixed, t, shortcutId)
           if (problem !== null) { setFeedback({ text: problem, error: true }); return }
           return save({ type: 'set', binding }, record.revision, true)
         }
@@ -943,7 +997,7 @@ window.__ModuleLoader__.load({
         return h('div', { className: 'dsas-shortcut' },
           h('style', null, SHORTCUT_STYLES),
           h('div', {
-            className: 'dsas-shortcut-row', role: 'group', 'aria-label': t('shortcutTitle'),
+            className: 'dsas-shortcut-row', role: 'group', 'aria-label': t(titleKey),
             'aria-busy': busy,
             'data-recording': inRecorder || undefined,
             onKeyDownCapture: event => {
@@ -964,7 +1018,7 @@ window.__ModuleLoader__.load({
               if (!event.relatedTarget?.nodeType || !event.currentTarget.contains(event.relatedTarget)) cancel(false)
             } : undefined,
           },
-          h('span', { className: 'dsas-setting-title' }, t('shortcutTitle')),
+          h('span', { className: 'dsas-setting-title' }, t(titleKey)),
           h('div', { className: 'dsas-shortcut-keys' }, inRecorder
             ? h(ShortcutRecorder, { service, onCapture: capture, onError: report, busy, error: feedback?.error,
               descriptionId, t })
@@ -994,7 +1048,7 @@ window.__ModuleLoader__.load({
                     onClick: () => menuAction({ type: 'set', binding: null }) }, t('shortcutClear')),
                   h('button', { type: 'button', className: 'dsas-shortcut-control', disabled: busy || !target.modified,
                     onClick: () => menuAction({ type: 'reset' }) }, t('shortcutReset')))) : null))),
-          h('p', null, t('shortcutHint')),
+          h('p', null, t(hintKey)),
           h('p', { id: descriptionId, role: 'status', className: feedback?.error || (!feedback && bindingProblem) ? 'dsas-settings-error' : undefined },
             message ?? (inRecorder ? t('shortcutRecordHint') : null)))
       }
@@ -1002,27 +1056,40 @@ window.__ModuleLoader__.load({
 
     // src/ui.js
     const UI_STYLES = `
-    .dsas-session-switch-button {
+    .dsas-session-switch-controls {
       box-sizing: border-box;
       flex: none;
-      width: 26px;
       height: 28px;
+      display: inline-flex;
+      align-items: center;
+      border: 1px solid var(--dsw-alias-border-l2);
+      border-radius: 999px;
+      background: transparent;
+      color: var(--dsw-alias-brand-primary);
+      overflow: hidden;
+    }
+    .dsas-session-control-button {
+      box-sizing: border-box;
+      flex: 0 0 26.5px;
+      width: 26.5px;
+      height: 26px;
       display: inline-grid;
       place-items: center;
       padding: 0;
-      border: 1px solid var(--dsw-alias-border-l2);
-      border-radius: 8px;
+      border: 0;
+      border-radius: 0;
       background: transparent;
-      color: var(--dsw-alias-brand-primary);
+      color: inherit;
       cursor: pointer;
     }
-    .dsas-session-switch-button:hover:not(:disabled) {
-      border-color: var(--dsw-alias-brand-primary);
+    .dsas-session-control-button:hover:not(:disabled) {
       background: var(--dsw-alias-bg-layer-2);
     }
-    .dsas-session-switch-button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: 1px; }
-    .dsas-session-switch-button:disabled { color: var(--dsw-alias-state-idle-primary); cursor: default; }
-    .dsas-session-switch-button svg { width: 16px; height: 16px; }
+    .dsas-session-control-button:focus-visible { outline: 2px solid var(--dsw-alias-brand-primary); outline-offset: -2px; }
+    .dsas-session-control-button:disabled { color: var(--dsw-alias-state-idle-primary); cursor: default; }
+    .dsas-session-control-button[data-paused="true"] { background: var(--dsw-alias-bg-layer-2); }
+    .dsas-session-control-button svg { width: 16px; height: 16px; }
+    .dsas-session-control-divider { width: 1px; height: 16px; flex: none; background: var(--dsw-alias-border-l2); }
     .dsas-settings { display: grid; gap: 20px; color: var(--dsw-alias-label-primary); }
     .dsas-settings h2 { margin: 0; font-size: 14px; font-weight: 600; }
     .dsas-settings p { margin: 4px 0 0; color: var(--dsw-alias-label-secondary); font-size: 12px; line-height: 1.5; }
@@ -1047,48 +1114,86 @@ window.__ModuleLoader__.load({
     .dsas-save:disabled { opacity: .5; cursor: default; }
     `
 
-    const DEFAULT_SETTINGS = { showButton: true, autoJump: true, showSwitchCue: true, targetOrder: 'recent' }
+    const DEFAULT_SETTINGS = {
+      showButton: true, autoJump: true, showSwitchCue: true, pauseControlEnabled: true, targetOrder: 'recent',
+    }
     const SETTING_FIELDS = [...Object.keys(DEFAULT_SETTINGS), 'switchSpeed']
 
     function createUiComponents(React) {
       const h = React.createElement
       const ShortcutSettings = createShortcutSettings(React)
 
-      function SessionSwitchButton({ sessionId, useShowButton, useCandidate, switchSession, t }) {
+      function SessionSwitchButton({ sessionId, useShowButton, useCandidate, usePauseControlEnabled,
+        useAutomaticPaused, switchSession, togglePause, t }) {
         const shown = useShowButton(value => value !== false)
         const selection = useCandidate(value => value)
-        if (!shown) return null
+        const pauseEnabled = usePauseControlEnabled(value => value !== false)
+        const paused = useAutomaticPaused(value => value === true)
+        if (!shown && !pauseEnabled) return null
         const available = selection?.sessionId === sessionId && typeof selection.targetId === 'string'
         const label = available ? t('switchSession') : t('noCandidate')
+        const pauseIcon = h('svg', {
+          viewBox: '0 0 24 24',
+          fill: 'none',
+          'aria-hidden': true,
+          focusable: false,
+        },
+        h('path', {
+          d: 'M6 5.5h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-5l-3 2v-2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z',
+          fill: 'none', stroke: 'currentColor', strokeWidth: 1.8,
+          strokeLinecap: 'round', strokeLinejoin: 'round',
+        }),
+        h('path', {
+          d: 'm11 7.1-2.9 4.6h2.4l-1.2 3.6 4.4-5h-2.5z',
+          fill: 'currentColor',
+        }),
+        paused ? h('path', {
+          d: 'M4.1 4.1 19.9 19.9', stroke: 'currentColor', strokeWidth: 2.3,
+          strokeLinecap: 'round',
+        }) : null)
         return h(React.Fragment, null,
           h('style', null, UI_STYLES),
-          h('button', {
-            type: 'button',
-            className: 'dsas-session-switch-button',
-            title: label,
-            'aria-label': label,
-            disabled: !available,
-            onClick: () => { if (available) switchSession(sessionId) },
-          }, h('svg', {
-            viewBox: '0 0 24 24',
-            fill: 'none',
-            'aria-hidden': true,
-            focusable: false,
-          },
-          h('path', {
-            d: 'M9 4.5h10a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-5l-3 2v-2H9a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z',
-            stroke: 'currentColor',
-            strokeWidth: 1.8,
-            strokeLinecap: 'round',
-            strokeLinejoin: 'round',
-          }),
-          h('path', {
-            d: 'M1.5 10.5h7m-3-3 3 3-3 3',
-            stroke: 'currentColor',
-            strokeWidth: 1.8,
-            strokeLinecap: 'round',
-            strokeLinejoin: 'round',
-          }))))
+          h('div', { className: 'dsas-session-switch-controls', role: 'group', 'aria-label': t('switchControls') },
+            shown ? h('button', {
+              type: 'button',
+              className: 'dsas-session-control-button',
+              title: label,
+              'aria-label': label,
+              disabled: !available,
+              onClick: () => { if (available) switchSession(sessionId) },
+            }, h('svg', {
+              viewBox: '0 0 24 24',
+              fill: 'none',
+              'aria-hidden': true,
+              focusable: false,
+            },
+            h('path', {
+              d: 'M12.5 4.5h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-4.5l-3 2v-2h-.5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z',
+              stroke: 'currentColor',
+              strokeWidth: 1.8,
+              strokeLinecap: 'round',
+              strokeLinejoin: 'round',
+            }),
+            h('path', {
+              d: 'M1.5 11.5h5m-2.5-3 3 3-3 3',
+              stroke: 'currentColor',
+              strokeWidth: 1.8,
+              strokeLinecap: 'round',
+              strokeLinejoin: 'round',
+            }))) : null,
+            shown && pauseEnabled ? h('span', {
+              className: 'dsas-session-control-divider',
+              'aria-hidden': true,
+            }) : null,
+            pauseEnabled ? h('button', {
+              type: 'button',
+              className: 'dsas-session-control-button',
+              'data-paused': paused ? 'true' : undefined,
+              title: t(paused ? 'resumeAutomatic' : 'pauseAutomatic'),
+              'aria-label': t(paused ? 'resumeAutomatic' : 'pauseAutomatic'),
+              'aria-pressed': paused,
+              onClick: togglePause,
+            }, pauseIcon) : null))
       }
 
       function SettingsPage({ view, useSettings, mutateSettings, shortcutService,
@@ -1191,12 +1296,22 @@ window.__ModuleLoader__.load({
               h('h2', null, t('settingsHeading')),
               h('p', null, t('settingsDescription'))),
             h('div', { className: 'dsas-settings-group' },
-              toggle('showButton'), toggle('autoJump'), toggle('showSwitchCue')),
+              toggle('showButton'), toggle('autoJump'), toggle('showSwitchCue'), toggle('pauseControlEnabled')),
             h('fieldset', { className: 'dsas-order' },
               h('legend', null, t('switchSpeed')),
               choiceOption('switchSpeed', 'fast', 'fast', 'fastHint'),
               choiceOption('switchSpeed', 'slow', 'slow', 'slowHint')),
-            shortcutService ? h(ShortcutSettings, { service: shortcutService, useShortcutConfig, useShortcutCatalog, useFixedShortcuts, t }) : null,
+            shortcutService ? h(React.Fragment, null,
+              h(ShortcutSettings, {
+                service: shortcutService, useShortcutConfig, useShortcutCatalog, useFixedShortcuts, t,
+                shortcutId: MANUAL_SHORTCUT_ID,
+              }),
+              h(ShortcutSettings, {
+                service: shortcutService, useShortcutConfig, useShortcutCatalog, useFixedShortcuts, t,
+                shortcutId: PAUSE_SHORTCUT_ID,
+                titleKey: 'pauseShortcutTitle',
+                hintKey: 'pauseShortcutHint',
+              })) : null,
             h('fieldset', { className: 'dsas-order' },
               h('legend', null, t('targetOrder')),
               choiceOption('targetOrder', 'recent', 'recent', 'recentHint'),
@@ -1239,15 +1354,23 @@ window.__ModuleLoader__.load({
               name, id, order, inject: () => ({ cue: navigation.switchCue }),
             }, component)
             try {
-              releases.push(registerManualShortcut(ctx.shortcuts, ctx.locale.bind(LOCALE_NAMESPACE), navigation.resolveManualSwitch))
+              const t = ctx.locale.bind(LOCALE_NAMESPACE)
+              releases.push(registerManualShortcut(ctx.shortcuts, t, navigation.resolveManualSwitch))
+              releases.push(registerPauseShortcut(ctx.shortcuts, t, navigation.resolvePauseToggle))
               register({
                 name: 'conversation.input.right',
                 id: 'dsh-session-auto-switch-button',
                 order: 80,
                 locale: LOCALE_NAMESPACE,
                 inject: () => ({
-                  hooks: { showButton: config.showButton, candidate: navigation.manualTarget },
+                  hooks: {
+                    showButton: config.showButton,
+                    candidate: navigation.manualTarget,
+                    pauseControlEnabled: config.pauseControlEnabled,
+                    automaticPaused: navigation.automaticPaused,
+                  },
                   switchSession: navigation.switchManually,
+                  togglePause: navigation.toggleAutomaticPause,
                 }),
               }, SessionSwitchButton)
               registerCue('conversation.input.overlay', 'dsh-session-auto-switch-input-cue', 70, InputCue)

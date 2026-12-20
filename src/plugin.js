@@ -1,7 +1,7 @@
 import { installCoordinator } from './coordinator.js'
 import { en, zh } from './locales.js'
 import { releaseResources, rollbackResources } from './resource-cleanup.js'
-import { registerManualShortcut } from './shortcuts.js'
+import { registerManualShortcut, registerPauseShortcut } from './shortcuts.js'
 import { createSwitchCueComponents } from './switch-cue.js'
 import { createUiComponents } from './ui.js'
 
@@ -28,15 +28,23 @@ export function createPlugin(React, bundleId, motionPlatform) {
           name, id, order, inject: () => ({ cue: navigation.switchCue }),
         }, component)
         try {
-          releases.push(registerManualShortcut(ctx.shortcuts, ctx.locale.bind(LOCALE_NAMESPACE), navigation.resolveManualSwitch))
+          const t = ctx.locale.bind(LOCALE_NAMESPACE)
+          releases.push(registerManualShortcut(ctx.shortcuts, t, navigation.resolveManualSwitch))
+          releases.push(registerPauseShortcut(ctx.shortcuts, t, navigation.resolvePauseToggle))
           register({
             name: 'conversation.input.right',
             id: 'dsh-session-auto-switch-button',
             order: 80,
             locale: LOCALE_NAMESPACE,
             inject: () => ({
-              hooks: { showButton: config.showButton, candidate: navigation.manualTarget },
+              hooks: {
+                showButton: config.showButton,
+                candidate: navigation.manualTarget,
+                pauseControlEnabled: config.pauseControlEnabled,
+                automaticPaused: navigation.automaticPaused,
+              },
               switchSession: navigation.switchManually,
+              togglePause: navigation.toggleAutomaticPause,
             }),
           }, SessionSwitchButton)
           registerCue('conversation.input.overlay', 'dsh-session-auto-switch-input-cue', 70, InputCue)

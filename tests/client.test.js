@@ -5,7 +5,7 @@ import vm from 'node:vm'
 import { selectCandidate } from '../src/candidate-policy.js'
 import { createPlugin } from '../src/plugin.js'
 import { createShortcutCapture, createShortcutSettings } from '../src/shortcut-settings.js'
-import { MANUAL_SHORTCUT_ID, registerManualShortcut } from '../src/shortcuts.js'
+import { MANUAL_SHORTCUT_ID, PAUSE_SHORTCUT_ID, registerManualShortcut } from '../src/shortcuts.js'
 import { getCueTiming, REDUCED_MOTION_QUERY } from '../src/switch-cue.js'
 import { createUiComponents } from '../src/ui.js'
 
@@ -266,7 +266,9 @@ function configRef(value) {
   }
 }
 
-function configForm(value = { showButton: true, autoJump: true, showSwitchCue: true, switchSpeed: 'slow', targetOrder: 'recent' }) {
+function configForm(value = {
+  showButton: true, autoJump: true, showSwitchCue: true, pauseControlEnabled: true, switchSpeed: 'slow', targetOrder: 'recent',
+}) {
   const source = observable({
     status: 'ready',
     value,
@@ -301,6 +303,7 @@ function createContext({ list, statuses, readingReady, workspace = workspaceSnap
     showButton: configRef(configValues.showButton ?? true),
     autoJump: configRef(configValues.autoJump ?? true),
     showSwitchCue: configRef(configValues.showSwitchCue ?? true),
+    pauseControlEnabled: configRef(configValues.pauseControlEnabled ?? true),
     switchSpeed: configRef(configValues.switchSpeed),
     targetOrder: configRef(configValues.targetOrder ?? 'recent'),
   }
@@ -584,6 +587,103 @@ test('automatic switching can be disabled while manual selection remains availab
   assert.equal(setup.registeredSlots.length, 0)
 })
 
+test('pausing cancels automatic preview and resuming starts a fresh wait', t => {
+  const setup = setupAutomaticCue()
+  t.after(() => dispose(setup))
+  const control = setup.slot('conversation.input.right').spec.inject()
+
+  assert.equal(control.hooks.automaticPaused.getSnapshot(), false)
+  setup.clock.advance(200)
+  assert.equal(setup.cue.getSnapshot().phase, 'before')
+  assert.equal(control.togglePause(), true)
+  assert.equal(control.hooks.automaticPaused.getSnapshot(), true)
+  assert.equal(setup.cue.getSnapshot(), null)
+  assert.equal(setup.clock.pendingTimers(), 0)
+
+  setup.statusStore.setSnapshot(new Map([
+    ['main', status(true)], ['target', status(false)], ['other', status(false, true)],
+  ]))
+  setup.clock.advance(SLOW_PREVIEW_MS * 2)
+  assert.deepEqual(setup.navigations, [])
+  assert.equal(setup.clock.pendingTimers(), 0)
+
+  assert.equal(control.togglePause(), true)
+  assert.equal(control.hooks.automaticPaused.getSnapshot(), false)
+  assert.equal(setup.cue.getSnapshot().targetId, 'other')
+  setup.clock.advance(SLOW_PREVIEW_MS - 1)
+  assert.deepEqual(setup.navigations, [])
+  setup.clock.advance(1)
+  assert.deepEqual(setup.navigations, ['other'])
+})
+
+test('disabling pause control resumes automatic switching and leaves its shortcut inactive', t => {
+  const setup = setupAutomaticCue()
+  t.after(() => dispose(setup))
+  const control = setup.slot('conversation.input.right').spec.inject()
+  const command = setup.shortcutCommands.get(PAUSE_SHORTCUT_ID)
+
+  assert.equal(control.togglePause(), true)
+  assert.equal(control.hooks.automaticPaused.getSnapshot(), true)
+  setup.config.pauseControlEnabled.set(false)
+  assert.equal(control.hooks.automaticPaused.getSnapshot(), false)
+  assert.equal(control.togglePause(), false)
+  assert.equal(command.resolve(pageShortcutContext).status, 'pass')
+  assert.equal(setup.clock.pendingTimers(), 1)
+  setup.clock.advance(SLOW_PREVIEW_MS)
+  assert.deepEqual(setup.navigations, ['target'])
+})
+
+test('manual button and shortcut remain usable while automatic switching is paused', t => {
+  const setup = setupAutomaticCue()
+  t.after(() => dispose(setup))
+  const controls = setup.slot('conversation.input.right').spec.inject()
+  const manualCommand = setup.shortcutCommands.get(MANUAL_SHORTCUT_ID)
+  controls.togglePause()
+
+  assert.equal(controls.hooks.automaticPaused.getSnapshot(), true)
+  assert.equal(controls.switchSession('main'), true)
+  setup.clock.advance(SLOW_PREVIEW_MS)
+  assert.deepEqual(setup.navigations, ['target'])
+  assert.equal(controls.hooks.automaticPaused.getSnapshot(), true)
+
+  const resolved = manualCommand.resolve(pageShortcutContext)
+  assert.equal(resolved.status, 'handled')
+  assert.equal(resolved.run(), true)
+  setup.clock.advance(SLOW_PREVIEW_MS)
+  assert.deepEqual(setup.navigations, ['target', 'other'])
+  assert.equal(controls.hooks.automaticPaused.getSnapshot(), true)
+})
+
+test('pause shortcut leaves a pending manual switch untouched and resets on remount', t => {
+  const setup = setupAutomaticCue()
+  t.after(() => dispose(setup))
+  const controls = setup.slot('conversation.input.right').spec.inject()
+  const command = setup.shortcutCommands.get(PAUSE_SHORTCUT_ID)
+  assert.equal(command.resolve({ ...pageShortcutContext, region: 'terminal' }).status, 'pass')
+  assert.equal(command.resolve({ ...pageShortcutContext, modal: 'settings' }).status, 'pass')
+  assert.deepEqual(command.defaults, {})
+
+  assert.equal(controls.switchSession('main'), true)
+  setup.clock.advance(SLOW_PREVIEW_MS - 1)
+  const cue = setup.cue.getSnapshot()
+  const resolved = command.resolve({ ...pageShortcutContext, region: 'editable' })
+  assert.equal(resolved.status, 'handled')
+  assert.equal(resolved.run(), true)
+  assert.equal(controls.hooks.automaticPaused.getSnapshot(), true)
+  assert.equal(setup.cue.getSnapshot(), cue)
+  setup.clock.advance(1)
+  assert.deepEqual(setup.navigations, ['target'])
+
+  dispose(setup)
+  setup.cleanups.length = 0
+  assert.equal(resolved.run(), false)
+  setup.selectMain('main')
+  createTestPlugin(setup.clock).plugin.apply(setup.ctx, setup.config)
+  assert.equal(setup.slot('conversation.input.right').spec.inject().hooks.automaticPaused.getSnapshot(), false)
+  setup.clock.advance(SLOW_PREVIEW_MS)
+  assert.deepEqual(setup.navigations, ['target', 'target'])
+})
+
 test('manual selection works while the current Session is idle', () => {
   const main = session('main', { retainedBy: { mainView: 1 } })
   const candidate = session('candidate')
@@ -668,6 +768,7 @@ test('coordinator responds to unread updates and cleans every subscription', () 
   assert.equal(setup.statusStore.listenerCount(), 1)
   assert.equal(setup.readyStore.listenerCount(), 1)
   assert.equal(setup.config.autoJump.listenerCount(), 1)
+  assert.equal(setup.config.pauseControlEnabled.listenerCount(), 1)
   assert.equal(setup.config.showSwitchCue.listenerCount(), 1)
   assert.equal(setup.config.switchSpeed.listenerCount(), 1)
   assert.equal(setup.config.targetOrder.listenerCount(), 1)
@@ -683,6 +784,7 @@ test('coordinator responds to unread updates and cleans every subscription', () 
   assert.equal(setup.statusStore.listenerCount(), 0)
   assert.equal(setup.readyStore.listenerCount(), 0)
   assert.equal(setup.config.autoJump.listenerCount(), 0)
+  assert.equal(setup.config.pauseControlEnabled.listenerCount(), 0)
   assert.equal(setup.config.showSwitchCue.listenerCount(), 0)
   assert.equal(setup.config.switchSpeed.listenerCount(), 0)
   assert.equal(setup.config.targetOrder.listenerCount(), 0)
@@ -1543,42 +1645,84 @@ test('slot rollback still releases other slots if a disposer throws', t => {
   assert.deepEqual(setup.registeredSlots, [])
 })
 
-test('manual button is an icon-only composer control and follows its visibility setting', () => {
+test('manual and pause controls share a capsule with equal-width buttons and independent visibility', () => {
   const react = createReact()
   const { SessionSwitchButton } = createUiComponents(react)
-  const opened = []
+  const calls = []
   const props = {
     sessionId: 'main',
     useShowButton: selector => selector(true),
     useCandidate: selector => selector({ sessionId: 'main', targetId: 'candidate' }),
-    switchSession: id => opened.push(id),
+    usePauseControlEnabled: selector => selector(true),
+    useAutomaticPaused: selector => selector(false),
+    switchSession: id => calls.push(['switch', id]),
+    togglePause: () => calls.push(['pause']),
     t: key => key,
   }
 
   const fragment = render(react, SessionSwitchButton, props)
-  const button = fragment.children.find(child => child?.type === 'button')
+  const group = findAll(fragment, node => node.props.className === 'dsas-session-switch-controls')[0]
+  assert.equal(group.props.role, 'group')
+  assert.equal(group.props['aria-label'], 'switchControls')
+  const buttons = findAll(group, node => node.type === 'button')
   const css = fragment.children.find(child => child?.type === 'style')?.children[0] ?? ''
-  const buttonRule = css.match(/\.dsas-session-switch-button\s*\{([^}]+)\}/)?.[1] ?? ''
+  const groupRule = css.match(/\.dsas-session-switch-controls\s*\{([^}]+)\}/)?.[1] ?? ''
+  const buttonRule = css.match(/\.dsas-session-control-button\s*\{([^}]+)\}/)?.[1] ?? ''
+  assert.match(groupRule, /border-radius:\s*999px/)
+  assert.match(groupRule, /border:\s*1px solid var\(--dsw-alias-border-l2\)/)
   assert.match(buttonRule, /box-sizing:\s*border-box/)
-  assert.match(buttonRule, /\bwidth:\s*26px/)
-  assert.match(buttonRule, /\bheight:\s*28px/)
-  assert.match(buttonRule, /\bborder:\s*1px solid var\(--dsw-alias-border-l2\)/)
-  assert.equal(button.type, 'button')
-  assert.equal(button.props.disabled, false)
-  assert.equal(button.props['aria-label'], 'switchSession')
-  assert.equal(button.children.length, 1)
-  assert.equal(button.children[0].type, 'svg')
-  button.props.onClick()
-  assert.deepEqual(opened, ['main'])
+  assert.match(buttonRule, /\bflex:\s*0\s+0\s+26\.5px/)
+  assert.match(buttonRule, /\bwidth:\s*26\.5px/)
+  assert.match(buttonRule, /\bheight:\s*26px/)
+  const dividerRule = css.match(/\.dsas-session-control-divider\s*\{([^}]+)\}/)?.[1] ?? ''
+  assert.match(dividerRule, /\bwidth:\s*1px/)
+  assert.equal(26.5 * 2 + 1 + 2, 56)
+  assert.equal(buttons.length, 2)
+  assert.equal(buttons[0].props.disabled, false)
+  assert.equal(buttons[0].props['aria-label'], 'switchSession')
+  assert.equal(buttons[0].children[0].type, 'svg')
+  const manualIconPaths = findAll(buttons[0].children[0], node => node.type === 'path')
+  assert.equal(manualIconPaths.length, 2)
+  assert.equal(manualIconPaths[0].props.d,
+    'M12.5 4.5h8a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-4.5l-3 2v-2h-.5a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2z')
+  assert.equal(manualIconPaths[1].props.d, 'M1.5 11.5h5m-2.5-3 3 3-3 3')
+  assert.equal(buttons[1].props['aria-label'], 'pauseAutomatic')
+  assert.equal(buttons[1].props['aria-pressed'], false)
+  assert.equal(buttons[1].children[0].type, 'svg')
+  const runningPauseIcon = findAll(buttons[1].children[0], node => node.type === 'path')
+  assert.equal(runningPauseIcon.length, 2)
+  assert.equal(runningPauseIcon[0].props.d,
+    'M6 5.5h10a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2h-5l-3 2v-2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2z')
+  assert.equal(runningPauseIcon[1].props.d, 'm11 7.1-2.9 4.6h2.4l-1.2 3.6 4.4-5h-2.5z')
+  buttons[0].props.onClick()
+  buttons[1].props.onClick()
+  assert.deepEqual(calls, [['switch', 'main'], ['pause']])
 
   const disabledTree = render(react, SessionSwitchButton, { ...props, useCandidate: selector => selector(null) })
-  const disabledButton = disabledTree.children.find(child => child?.type === 'button')
-  assert.equal(disabledButton.props.className, button.props.className)
+  const disabledButton = findAll(disabledTree, node => node.type === 'button')[0]
+  assert.equal(disabledButton.props.className, buttons[0].props.className)
   assert.equal(disabledButton.props.disabled, true)
   assert.equal(disabledButton.props['aria-label'], 'noCandidate')
   disabledButton.props.onClick()
-  assert.deepEqual(opened, ['main'])
-  assert.equal(render(react, SessionSwitchButton, { ...props, useShowButton: selector => selector(false) }), null)
+  assert.deepEqual(calls, [['switch', 'main'], ['pause']])
+
+  const pauseOnly = render(react, SessionSwitchButton, { ...props, useShowButton: selector => selector(false) })
+  assert.equal(findAll(pauseOnly, node => node.type === 'button').length, 1)
+  assert.equal(findAll(pauseOnly, node => node.props.className === 'dsas-session-control-divider').length, 0)
+  const paused = render(react, SessionSwitchButton, { ...props, useAutomaticPaused: selector => selector(true) })
+  const pause = findAll(paused, node => node.props['aria-label'] === 'resumeAutomatic')[0]
+  assert.equal(pause.props['aria-pressed'], true)
+  const resumeIcon = findAll(pause.children[0], node => node.type === 'path')
+  assert.equal(resumeIcon.length, 3)
+  assert.equal(resumeIcon[2].props.d, 'M4.1 4.1 19.9 19.9')
+  assert.equal(pause.props.title, 'resumeAutomatic')
+  assert.equal(pause.props['data-paused'], 'true')
+  const hidden = render(react, SessionSwitchButton, {
+    ...props,
+    useShowButton: selector => selector(false),
+    usePauseControlEnabled: selector => selector(false),
+  })
+  assert.equal(hidden, null)
 })
 
 test('bundle settings save only changed fields against the current revision', async () => {
@@ -1636,6 +1780,31 @@ test('bundle settings default the cue to on for existing configs and save only t
   form.source.setSnapshot({ ...form.getSnapshot(), value: { ...form.getSnapshot().value, showSwitchCue: false } })
   const reopened = createReact()
   assert.equal(cueToggle(render(reopened, createUiComponents(reopened).SettingsPage, props)).props['aria-checked'], false)
+})
+
+test('bundle settings enable the pause control by default and save its toggle separately', async () => {
+  const react = createReact()
+  const { SettingsPage } = createUiComponents(react)
+  const form = configForm({ showButton: true, autoJump: true, showSwitchCue: true, targetOrder: 'recent' })
+  const props = {
+    view: 'page',
+    useSettings: selector => selector(form.getSnapshot()),
+    mutateSettings: form.mutate,
+    t: key => key,
+  }
+  const controlToggle = tree => findAll(tree, node => node.props.role === 'switch'
+    && node.props['aria-label'] === 'pauseControlEnabled')[0]
+
+  let tree = render(react, SettingsPage, props)
+  assert.equal(controlToggle(tree).props['aria-checked'], true)
+  controlToggle(tree).props.onClick()
+  tree = render(react, SettingsPage, props)
+  assert.equal(controlToggle(tree).props['aria-checked'], false)
+  await findAll(tree, node => node.type === 'button' && node.children.includes('save'))[0].props.onClick()
+  assert.deepEqual(form.mutations, [{
+    revision: 7,
+    ops: [{ op: 'set', path: ['pauseControlEnabled'], value: false }],
+  }])
 })
 
 test('bundle settings default missing speed to slow and save the fast choice', async () => {
@@ -1766,7 +1935,7 @@ test('bundle settings distinguish loading from an unavailable Config entry', () 
   assert.equal(findAll(render(react, SettingsPage, props), node => node.props.role === 'status')[0].children[0], 'unavailable')
 })
 
-test('Host config declares five volatile defaults and manifest dependencies', async () => {
+test('Host config declares six volatile defaults and manifest dependencies', async () => {
   const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
   const hostSource = await readFile(new URL('../index.js', import.meta.url), 'utf8')
   const bundlePatch = await readFile(new URL('../cordis.patch.yml', import.meta.url), 'utf8')
@@ -1775,6 +1944,7 @@ test('Host config declares five volatile defaults and manifest dependencies', as
   assert.match(hostSource, /showButton: Schema\.boolean\(\)\.default\(true\)\.volatile\(\)/)
   assert.match(hostSource, /autoJump: Schema\.boolean\(\)\.default\(true\)\.volatile\(\)/)
   assert.match(hostSource, /showSwitchCue: Schema\.boolean\(\)\.default\(true\)\.volatile\(\)/)
+  assert.match(hostSource, /pauseControlEnabled: Schema\.boolean\(\)\.default\(true\)\.volatile\(\)/)
   assert.match(hostSource, /switchSpeed: Schema\.union\(\['fast', 'slow'\]\)\.default\('slow'\)\.volatile\(\)/)
   assert.match(hostSource, /targetOrder: Schema\.union\(\['recent', 'oldest'\]\)\.default\('recent'\)\.volatile\(\)/)
   assert.equal(packageJson.dependencies['@deepseek-ai/schemastery'], '~3.20.0')
@@ -1810,7 +1980,7 @@ test('built Client entry registers the configured plugin and service dependencie
     'sessions', 'workspaces', 'uiSession', 'uiSession.sessionStatus', 'uiWorkspace', 'slots', 'locale', 'configForms', 'shortcuts',
   ])
   assert.equal(typeof loadedPlugin.apply, 'function')
-  assert.equal(packageJson.version, '0.1.1')
+  assert.equal(packageJson.version, '0.1.2')
   assert.equal(packageJson.engines.dsh, '>=0.3.0-rc.0 <0.4.0-0')
 
   const main = session('main', { retainedBy: { mainView: 1 } })
@@ -1852,6 +2022,7 @@ test('built Client entry registers the configured plugin and service dependencie
   }])
   assert.ok(!setup.registeredSlots.some(slot => slot.spec.name === 'plugins.row.config'))
   assert.ok(setup.shortcutCommands.has(MANUAL_SHORTCUT_ID))
+  assert.ok(setup.shortcutCommands.has(PAUSE_SHORTCUT_ID))
   dispose(setup)
   assert.equal(setup.shortcutCommands.size, 0)
   assert.equal(clock.pendingTimers(), 0)
@@ -2011,23 +2182,29 @@ test('shortcut recording retains a modifier released before the ordinary key', (
   assert.deepEqual(bindings, [{ code: 'KeyJ', modifiers: ['control'] }])
 })
 
-function shortcutRowFixture({ target, edit } = {}) {
+function shortcutRowFixture({ target, edit, describe, shortcutId = MANUAL_SHORTCUT_ID } = {}) {
   const react = createReact()
   const view = createShortcutSettings(react)
-  const base = { id: MANUAL_SHORTCUT_ID, binding: { code: 'KeyJ' }, keys: ['Ctrl', '+', 'J'], modified: true, conflicts: [], issue: null }
+  const base = { id: shortcutId, binding: { code: 'KeyJ' }, keys: ['Ctrl', '+', 'J'], modified: true, conflicts: [], issue: null }
   const config = observable({ status: 'ready', revision: 'revision-1' })
-  const catalog = observable([{ ...base, ...target }])
+  const catalog = observable([{ ...base, ...target }, ...(shortcutId === PAUSE_SHORTCUT_ID
+    ? [{ id: MANUAL_SHORTCUT_ID, label: 'Manually switch sessions' }] : [])])
   const fixed = observable([{ id: 'fixed.submit', label: 'Submit message' }])
   const edits = []
   const props = {
     t: key => key,
     service: {
-      describeBinding: binding => ({ binding, issue: null, conflicts: binding.code === 'KeyB' ? ['fixed.submit'] : [MANUAL_SHORTCUT_ID] }),
+      describeBinding: binding => ({
+        binding,
+        issue: null,
+        conflicts: describe?.(binding) ?? (binding.code === 'KeyB' ? ['fixed.submit'] : [shortcutId]),
+      }),
       edit: async (operation, revision) => { edits.push({ operation, revision }); return edit?.() ?? { status: 'saved' } },
     },
     useShortcutConfig: selector => selector(config.getSnapshot()),
     useShortcutCatalog: selector => selector(catalog.getSnapshot()),
     useFixedShortcuts: selector => selector(fixed.getSnapshot()),
+    shortcutId,
   }
   const draw = () => render(react, view, props)
   const button = label => findAll(draw(), node => node.type === 'button' && node.children[0] === label)[0]
@@ -2035,6 +2212,36 @@ function shortcutRowFixture({ target, edit } = {}) {
   const message = () => findAll(draw(), node => node.props.role === 'status')[0].children[0]
   return { draw, button, recorder, message, edits, config }
 }
+
+test('pause shortcut settings edit their own unbound-by-default command id', async () => {
+  const row = shortcutRowFixture({
+    shortcutId: PAUSE_SHORTCUT_ID,
+    target: { binding: null, keys: [], modified: false },
+  })
+  assert.ok(row.button('shortcutRecord'))
+  row.button('shortcutRecord').props.onClick()
+  await row.recorder().onCapture({ code: 'KeyP', modifiers: ['control', 'shift'] })
+  assert.deepEqual(row.edits, [{
+    operation: {
+      id: PAUSE_SHORTCUT_ID,
+      type: 'set',
+      binding: { code: 'KeyP', modifiers: ['control', 'shift'] },
+    },
+    revision: 'revision-1',
+  }])
+})
+
+test('recording the pause shortcut reports a manual shortcut collision without editing either binding', () => {
+  const row = shortcutRowFixture({
+    shortcutId: PAUSE_SHORTCUT_ID,
+    target: { binding: null, keys: [], modified: false },
+    describe: () => [MANUAL_SHORTCUT_ID],
+  })
+  row.button('shortcutRecord').props.onClick()
+  row.recorder().onCapture({ code: 'KeyJ', modifiers: ['control'] })
+  assert.equal(row.message(), 'shortcutConflict Manually switch sessions')
+  assert.deepEqual(row.edits, [])
+})
 
 test('shortcut setting displays effective keys and suppresses a displaced default', () => {
   const bound = shortcutRowFixture()
