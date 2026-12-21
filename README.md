@@ -1,6 +1,26 @@
-# DeepSeek Harness 会话自动切换
+<p align="center">
+  <img src="assets/icon.svg" width="88" alt="会话自动切换图标">
+</p>
 
-[English](README.en.md)
+<h1 align="center">DeepSeek Harness 会话自动切换</h1>
+
+<p align="center">自动或手动切换到等待你回答或审批、或有未读完成内容的会话。</p>
+
+<p align="center">
+  <a href="README.md">简体中文</a> · <a href="README.en.md">English</a>
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-session-auto-switch"><img src="https://img.shields.io/npm/v/dsh-session-auto-switch?logo=npm&color=CB3837" alt="npm version"></a>
+  <a href="https://github.com/TanHonN/dsh-session-auto-switch/releases"><img src="https://img.shields.io/github/v/release/TanHonN/dsh-session-auto-switch" alt="GitHub Release"></a>
+  <a href="https://github.com/TanHonN/dsh-session-auto-switch/actions/workflows/ci.yml"><img src="https://github.com/TanHonN/dsh-session-auto-switch/actions/workflows/ci.yml/badge.svg?branch=main" alt="CI status"></a>
+  <img src="https://img.shields.io/badge/DSH-0.3.x-188A78" alt="DSH 0.3 compatibility">
+</p>
+
+<p align="center">
+  <a href="https://www.npmjs.com/package/dsh-session-auto-switch">npm 包</a> ·
+  <a href="https://github.com/TanHonN/dsh-session-auto-switch/releases/latest">下载最新安装包</a>
+</p>
 
 `dsh-session-auto-switch` 是一个 DeepSeek Harness Web 插件，可切换到等待你回答或审批的会话，以及已完成但尚未阅读的会话。
 
@@ -52,4 +72,4 @@ npm test
 
 该命令从 `src/` 重新生成 `dist/client.js`，并使用 Node.js 内置测试运行器执行测试。插件的静态资源位于 `assets/`，安装所需的 Host 配置 schema 依赖由插件清单声明。
 
-面向 `main` 的拉取请求和推送会触发 GitHub Actions，在 Node.js 22 和 26 上运行测试。流水线还会审计依赖、扫描密钥，并核对重新打包的内容与 `dist/` 中的安装包是否一致。推送与 `package.json` 版本匹配的标签（如 `v0.1.2`），验证通过后会创建 GitHub Release 并附上已验证的安装包。
+面向 `main` 的拉取请求和推送会触发 GitHub Actions，在 Node.js 22 和 26 上运行测试。流水线还会审计依赖、扫描密钥，并核对重新打包的内容与 `dist/` 中的安装包是否一致。推送与 `package.json` 版本匹配的标签（如 `v0.1.2`），验证通过后会创建 GitHub Release 并附上已验证的安装包；完成 npm Trusted Publisher 一次性配置后，流水线会在 Release 成功后把同一归档发布到 npm。
