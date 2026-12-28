@@ -40,7 +40,9 @@ The same wait applies when the cue is off, Reduce Motion is on, or the runtime c
 
 ## Installation and configuration
 
-The bundle requires DSH `>=0.3.0-rc.0 <0.4.0-0`, covering the 0.3 prerelease line from `0.3.0-rc.0` and stable 0.3 releases. The original switching flow was tested on DSH `0.3.0-rc.2`. From **Plugins** > **Add plugin**, enter the npm package name `dsh-session-auto-switch` or select the `.tgz` from [GitHub Releases](https://github.com/TanHonN/dsh-session-auto-switch/releases). For local development, use the archive in `dist/` or point DSH at this directory after building. Open **Configure** on the bundle page to set the switch speed and other options. The default speed is **Slow**. Use Plugin Manager to disable or remove the bundle.
+Plugin `0.1.3` requires DSH `>=0.4.0-rc.1 <0.5.0-0`. It targets the 0.4 series starting with `0.4.0-rc.1` and excludes 0.5 prereleases and stable releases. Client interfaces were checked against the source shipped with DSH `0.4.0-rc.1`. If you still use DSH 0.3, choose plugin version `0.1.2` instead.
+
+From **Plugins** > **Add plugin**, enter the npm package name `dsh-session-auto-switch` or select the `.tgz` from [GitHub Releases](https://github.com/TanHonN/dsh-session-auto-switch/releases). For local development, use the archive in `dist/` or point DSH at this directory after building. Open **Configure** on the bundle page to set the switch speed and other options. The default speed is **Slow**. Use Plugin Manager to disable or remove the bundle.
 
 In the bundle's **Configure** section in Plugin Manager, you can toggle the manual button, automatic switching, the pause control, and the switch cue, choose the switch speed, or change the sort order. All four toggles default to on, the default speed is **Slow**, and the default order is **Recent**. Select **Save** to apply changes.
 
@@ -66,4 +68,4 @@ npm test
 
 The test command rebuilds `dist/client.js` from `src/` and runs the Node.js built-in tests. Static plugin resources live in `assets/`; the DSH bundle manifest declares its Host schema dependency for installation.
 
-GitHub Actions runs tests on Node.js 22 and 26 for pull requests to `main` and pushes to `main`. It audits dependencies, scans for secrets, and checks the generated package contents against the install archive in `dist/`. Pushing a tag that matches the version in `package.json`, such as `v0.1.2`, creates a GitHub Release with the verified archive after the checks pass. Once npm Trusted Publishing is configured for this workflow, it publishes that same archive to npm after the GitHub Release succeeds.
+GitHub Actions runs tests on Node.js 22 and 26 for pull requests to `main` and pushes to `main`. It audits dependencies, scans for secrets, and checks the generated package contents against the install archive in `dist/`. Pushing a tag that matches the version in `package.json`, such as `v0.1.3`, creates a GitHub Release with the verified archive after the checks pass. Once npm Trusted Publishing is configured for this workflow, it publishes that same archive to npm after the GitHub Release succeeds.

@@ -25,7 +25,7 @@
 - `src/locales.js`：英文和中文界面文案。
 - `scripts/build-client.mjs`：将源模块构建到 `dist/client.js`。
 - `dist/client.js`：生成的 DSH Client bundle 入口；用 `npm run build` 或 `npm test` 重建。
-- `dist/dsh-session-auto-switch-0.1.2.tgz`：可安装的发布归档。
+- `dist/dsh-session-auto-switch-0.1.3.tgz`：当前版本的本地安装归档。
 - `index.js`：Host volatile Config 默认值，包括按钮显示、自动切换、暂停控制、切换提示、速度和目标顺序。
 - `assets/locale/en.json`、`assets/locale/zh.json`：插件管理器元数据翻译，并从 `./locale/*.json` 导出。
 - `assets/icon.svg`：插件管理器图标，从 `./icon` 导出。

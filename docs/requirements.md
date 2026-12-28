@@ -50,9 +50,9 @@
 
 ## 状态与导航接口
 
-插件的 DSH Web Client 兼容基线为已实测过原有切换流程的 `0.3.0-rc.2`；manifest 的兼容范围为 `>=0.3.0-rc.0 <0.4.0-0`，覆盖 `0.3.0-rc.0` 起的 0.3 系列预发行版和稳定版。`0.4.0` 及后续版本须完成相应 Client 服务和插槽验证后再纳入。通过 `sessions.list` 中 `retainedBy.mainView > 0` 的行获取当前主视图会话；通过 `uiSession.sessionStatus` 获取运行、待交互和未读状态；通过 `uiWorkspace.openSession(sessionId)` 完成切换。未读状态包含手动未读和未确认的完成状态。Host Config Schema 声明 `showButton`、`autoJump`、`showSwitchCue`、`pauseControlEnabled`、`switchSpeed`、`targetOrder` 六个 volatile 字段；`switchSpeed` 取 `fast`/`slow`，默认 `slow`。Client 在 bundle 详情页通过 `configForms.get('dsh-session-auto-switch')` 读取 Host-owned 表单，并以 `form.mutate(ops, revision)` 显式保存变更。快捷键使用 Client `shortcuts` 服务注册和保存；当前暂停状态只存在于 Client 插件实例中，两者均不进入 Host Config schema。
+插件声明的 DSH 兼容范围为 `>=0.4.0-rc.1 <0.5.0-0`，不包含 0.3 或 0.5 系列；Client 服务和插槽已对照 DSH `0.4.0-rc.1` 源码核对。通过 `sessions.list` 中 `retainedBy.mainView > 0` 的行获取当前主视图会话；注入 `uiSession:sessionStatus`，通过 `ctx.uiSession.sessionStatus` 获取运行、待交互和未读状态；通过 `uiWorkspace.openSession(sessionId)` 完成切换。未读状态包含手动未读和未确认的完成状态。Host Config Schema 声明 `showButton`、`autoJump`、`showSwitchCue`、`pauseControlEnabled`、`switchSpeed`、`targetOrder` 六个 volatile 字段；`switchSpeed` 取 `fast`/`slow`，默认 `slow`。Client 在 bundle 详情页通过 `configForms.get('dsh-session-auto-switch')` 读取 Host-owned 表单，并以 `form.mutate(ops, revision)` 显式保存变更。快捷键使用 Client `shortcuts` 服务注册和保存；当前暂停状态只存在于 Client 插件实例中，两者均不进入 Host Config schema。
 
-归档状态通过 `workspaces.list` 获取。仅在其 `phase === 'ready'`、`state === 'idle'` 且返回 `archivedSessionIds` 数组时使用该列表，不将未知或重连中的旧列表当作无归档会话。此归档快照契约已对照 DSH `0.3.0-rc.4` 源码核对。
+归档状态通过 `workspaces.list` 获取。仅在其 `phase === 'ready'`、`state === 'idle'` 且返回 `archivedSessionIds` 数组时使用该列表，不将未知或重连中的旧列表当作无归档会话。DSH 0.4 新增的工作区环境数据不改变这项归档快照契约。
 
 ## 验收标准
 

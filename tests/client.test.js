@@ -1949,6 +1949,7 @@ test('Host config declares six volatile defaults and manifest dependencies', asy
   assert.match(hostSource, /targetOrder: Schema\.union\(\['recent', 'oldest'\]\)\.default\('recent'\)\.volatile\(\)/)
   assert.equal(packageJson.dependencies['@deepseek-ai/schemastery'], '~3.20.0')
   assert.ok(packageJson.dsh.client.inject.includes('@deepseek-ai/dsh-api-workspace-controller'))
+  assert.ok(packageJson.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-session-status'))
   assert.ok(packageJson.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-conversation'))
   assert.ok(packageJson.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-plugin-manager'))
   assert.ok(packageJson.dsh.client.inject.includes('@deepseek-ai/dsh-client-ui-settings'))
@@ -1957,6 +1958,7 @@ test('Host config declares six volatile defaults and manifest dependencies', asy
 
 test('built Client entry registers the configured plugin and service dependencies', async () => {
   const packageJson = JSON.parse(await readFile(new URL('../package.json', import.meta.url), 'utf8'))
+  const packageLock = JSON.parse(await readFile(new URL('../package-lock.json', import.meta.url), 'utf8'))
   const clientSource = await readFile(new URL('../dist/client.js', import.meta.url), 'utf8')
   const react = createReact()
   const clock = createMotionClock()
@@ -1977,11 +1979,14 @@ test('built Client entry registers the configured plugin and service dependencie
     return react
   })
   assert.deepEqual(Array.from(loadedPlugin.inject), [
-    'sessions', 'workspaces', 'uiSession', 'uiSession.sessionStatus', 'uiWorkspace', 'slots', 'locale', 'configForms', 'shortcuts',
+    'sessions', 'workspaces', 'uiSession', 'uiSession:sessionStatus', 'uiWorkspace', 'slots', 'locale', 'configForms', 'shortcuts',
   ])
   assert.equal(typeof loadedPlugin.apply, 'function')
-  assert.equal(packageJson.version, '0.1.2')
-  assert.equal(packageJson.engines.dsh, '>=0.3.0-rc.0 <0.4.0-0')
+  assert.equal(packageJson.version, '0.1.3')
+  assert.equal(packageJson.engines.dsh, '>=0.4.0-rc.1 <0.5.0-0')
+  assert.equal(packageLock.version, packageJson.version)
+  assert.equal(packageLock.packages[''].version, packageJson.version)
+  assert.equal(packageLock.packages[''].engines.dsh, packageJson.engines.dsh)
 
   const main = session('main', { retainedBy: { mainView: 1 } })
   const candidate = session('candidate', { updatedAt: 10 })

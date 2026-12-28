@@ -1338,7 +1338,7 @@ window.__ModuleLoader__.load({
       const { SessionSwitchButton, SettingsPage } = createUiComponents(React)
       const { InputCue, SidebarCue } = createSwitchCueComponents(React)
       return {
-        inject: ['sessions', 'workspaces', 'uiSession', 'uiSession.sessionStatus', 'uiWorkspace', 'slots', 'locale', 'configForms', 'shortcuts'],
+        inject: ['sessions', 'workspaces', 'uiSession', 'uiSession:sessionStatus', 'uiWorkspace', 'slots', 'locale', 'configForms', 'shortcuts'],
         apply(ctx, config) {
           ctx.effect(() => ctx.locale.register(LOCALE_NAMESPACE, { en, zh }), 'dsh-session-auto-switch: dictionaries')
 

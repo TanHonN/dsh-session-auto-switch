@@ -2,7 +2,7 @@
 
 ## 设计状态
 
-本文记录会话自动/手动切换的架构，依据 [requirements.md](requirements.md) 中已确认的需求和 DSH `0.3.0-rc.2` Client API；该版本是本插件已实测的兼容基线。manifest 声明的范围为 `>=0.3.0-rc.0 <0.4.0-0`。公开包名和 Loader entry ID 均为 `dsh-session-auto-switch`。
+本文记录会话自动/手动切换的架构，依据 [requirements.md](requirements.md) 中已确认的需求。Client 接口已对照本机 DSH `0.4.0-rc.1` 的随附源码核对；manifest 声明的范围为 `>=0.4.0-rc.1 <0.5.0-0`。公开包名和 Loader entry ID 均为 `dsh-session-auto-switch`。
 
 ## 目标与边界
 
@@ -21,10 +21,10 @@
 - `shortcuts`：注册窗口级命令 `sessionAutoSwitch.manual` 和 `sessionAutoSwitch.togglePause`，提供有效绑定与固定键目录、修订校验写入和桌面录制桥接。快捷键配置由 DSH 存储，不同步到 Host 插件 Config。
 - Host `Config`：持久配置 `showButton`、`autoJump`、`pauseControlEnabled`、`showSwitchCue`、`switchSpeed`、`targetOrder`，均为 `.volatile()`。暂停控件默认启用；`switchSpeed` 取 `fast`/`slow`，默认 `slow`。
 - `plugins.bundle.config`：按 bundle package name 注册；owner 只提供 `view`，不提供单一配置表单。组件通过 DSH `configForms.get('dsh-session-auto-switch')` 取得由本插件 Host Config schema 驱动的共享 `ConfigForm`，用 slot hook 订阅其快照，并通过 `mutate(ops, revision)` 显式保存。
-- `conversation.input.right`：Session scope 的 composer 紧凑工具栏插槽，承载手动切换与暂停按钮组，不创建目标标签。
-- `conversation.input.overlay` 和 `sidebar.session.row.trailing`：两个公开插槽均只挂载不占布局空间的状态标记。输入区用 `:has()` 在普通输入卡片 `[data-composer-card]` 上绘制完整轮廓；被提问或审批接管时不将光效转移到业务卡片。侧栏没有整行装饰插槽，使用 `:has()` 匹配带该标记的 `[role="treeitem"][data-row-key^="session:"]`，利用行自身的圆角绘制阴影。侧栏行结构已对照 DSH `0.3.0-rc.3` 源码核对，但两个宿主选择器都不是公开扩展契约；宿主改变结构时，相应位置可能不再显示提示，不影响导航。不读取布局尺寸、不修改宿主 DOM、不展开或滚动侧栏。
+- `conversation.input.right`：Session scope 的 composer 紧凑工具栏插槽，承载手动切换与暂停按钮组，不创建目标标签。DSH 的活动控件展开时会暂时隐藏这个标准工具栏；插件不覆盖宿主显隐。
+- `conversation.input.overlay` 和 `sidebar.session.row.trailing`：两个公开插槽均只挂载不占布局空间的状态标记。输入区用 `:has()` 在普通输入卡片 `[data-composer-card]` 上绘制完整轮廓；被提问或审批接管时不将光效转移到业务卡片。侧栏没有整行装饰插槽，使用 `:has()` 匹配带该标记的 `[role="treeitem"][data-row-key^="session:"]`，利用行自身的圆角绘制阴影。已对照 DSH `0.4.0-rc.1` 核对两处宿主标记，但它们不是公开扩展契约；宿主改变结构时，相应位置可能不再显示提示，不影响导航。不读取布局尺寸、不修改宿主 DOM、不展开或滚动侧栏。
 
-插件 Client 的服务依赖显式包含 `sessions`、`workspaces`、`uiSession`、`uiSession.sessionStatus`、`uiWorkspace`、`slots`、`locale`、`configForms` 和 `shortcuts`。包的 `dsh.client.inject` 纳入对应 DSH Client 包。这两个注入层分别表达 Cordis 服务依赖与 bundle 插件依赖。
+插件 Client 的服务依赖显式包含 `sessions`、`workspaces`、`uiSession`、`uiSession:sessionStatus`、`uiWorkspace`、`slots`、`locale`、`configForms` 和 `shortcuts`。DSH 0.4 的 Cordis 关联服务键使用冒号，JavaScript 属性访问仍为 `ctx.uiSession.sessionStatus`。包的 `dsh.client.inject` 纳入对应 DSH Client 包。这两个注入层分别表达 Cordis 服务依赖与 bundle 插件依赖。
 
 ### 候选策略（纯逻辑）
 
